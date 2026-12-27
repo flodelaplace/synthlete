@@ -10,7 +10,7 @@ from video.
 
 *Left: the video to analyse. Right: the OpenSim skeleton of the same rider. Below: the true angles.*
 
-> **Early version.** Cycling works from start to finish. Running comes next.
+> **Early version.** Cycling and running work from start to finish. Other sports will follow.
 
 ## Why
 
@@ -54,6 +54,7 @@ Move the settings, turn the athlete around, press **Make the video**. The page r
 
 ```bash
 synthlete generate cycling -n 10 --seed 1          # ten random riders
+synthlete generate running -n 10 --seed 1          # ten random runners
 synthlete generate my_settings.yaml -n 10          # with your own settings
 synthlete photo cycling -n 12                      # pictures only, to look before rendering
 synthlete generate cycling --sweep camera.azimuth=30:90:15     # same rider, only the viewpoint changes
@@ -71,7 +72,8 @@ Each clip is a folder:
 | `angles.mot` | **The truth**: OpenSim angles in degrees, for every picture |
 | `review.mp4` | Video, skeleton and curves together, to check with your own eyes |
 | `model.osim`, `markers.trc` | The scaled OpenSim model and the landmarks, to run your own analysis |
-| `points.npz` | Joint centres in 3D (metres) and in the picture (pixels) |
+| `points.npz` | Joint centres in 3D (metres) and in the picture (pixels), and whether the whole athlete is in the picture |
+| `events.csv` | Running: when each foot lands and leaves the ground |
 | `camera.json` | Lens, position and orientation of the camera for every picture (one camera) |
 | `videos/`, `calibration/`, `views.mp4` | With several cameras: one video each, the matrices, and all the views together |
 | `settings.yaml` | Everything needed to make the same clip again |
@@ -125,6 +127,31 @@ synthlete score clips/cycling_1_0000/angles.mot my_estimate.mot
 
 It reports the error, the constant offset and the range of motion error for each angle. It never shifts a curve to
 improve a result.
+
+## Running
+
+![Twelve runners drawn at random](docs/runners.jpg)
+
+*Twelve runners drawn at random with the default settings. None was picked or removed.*
+
+**Places.** On a treadmill in a clinic, a gym, at home or in the laboratory. Across the laboratory, for real. On an athletics
+track, a trail or a road.
+
+**Cameras outdoors.** `tripod` stands still and the runner crosses the picture. `roadside` stands still and turns to follow.
+`car` travels next to the runner, `drone` flies around, `handheld` is somebody who follows on foot. Several fixed cameras
+with their calibration files work outdoors and in the laboratory.
+
+**Running styles.** Speed, cadence, heel, midfoot or forefoot strike, small steps or a long push behind the body, flat or bouncy, trunk
+lean and sway, hips that move from side to side, pelvic drop, wide or crossed arms, crossed or wide feet, left and right
+differences. Each can be fixed, drawn at random, or swept:
+
+```bash
+synthlete generate running --sweep motion.push_off=0.65,1,1.35 --sweep motion.foot_strike=rearfoot,forefoot
+```
+
+The movement is built from these numbers, not from a recording. The foot on the ground is planted: it does not slide. Contact
+time shortens with speed, and the body falls freely between two contacts, so a slow cadence with short contacts gives a
+bouncy runner (up to about 14 cm) and quick steps a flat one (about 5 cm). Forces are not given.
 
 ## One setting at a time
 
@@ -197,6 +224,8 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
 | `look.outfit` | black, white, bright, long_sleeves | Outfit |
 | `look.fit` | tight, loose | Clothes |
+| `look.glasses` | outdoors, true, false | Sports glasses |
+| `look.lens` | smoke, orange, blue, green, pink | Lens colour |
 | `look.helmet` | true, false | Helmet |
 | `look.helmet_colour` | black, white, red, blue, green | Helmet colour |
 
@@ -216,7 +245,7 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `motion.cadence` | 140 to 220 steps/min | Cadence. At the same speed, more steps are shorter steps |
 | `motion.push_off` | 0.6 to 1.4  | Push-off. Low: small steps under the body. High: the leg pushes far behind |
 | `motion.contact_time` | 0.8 to 1.25  | Contact time. 1 = usual for this speed |
-| `motion.bounce` | 0.5 to 1.4  | Bounce. 1 = usual rise of the body for this cadence |
+| `motion.bounce` | 0.6 to 1.6  | Bounce. High: short contacts, long flights, the body rises more. A low cadence adds to it |
 | `motion.overstride` | -0.05 to 0.12 m | Overstride. The foot lands further ahead of the body |
 | `motion.stance_knee` | 30 to 55 ° | Knee during stance. Largest flexion with the foot on the ground, about. More if the leg would be too short |
 | `motion.heel_kick` | 0.7 to 1.3  | Heel kick. Knee flexion of the swinging leg, 1 = usual for this speed |
@@ -257,6 +286,8 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
 | `look.outfit` | black, white, bright, long_sleeves | Outfit |
 | `look.fit` | tight, loose | Clothes |
+| `look.glasses` | outdoors, true, false | Sports glasses |
+| `look.lens` | smoke, orange, blue, green, pink | Lens colour |
 
 </details>
 <!-- /settings -->
@@ -296,7 +327,8 @@ How it works:
 - [x] Page, pictures, batches, review video
 - [x] Several fixed cameras with calibration files and start delays
 - [x] Loose clothes
-- [ ] Running
+- [x] Running: treadmill, laboratory, track, trail, road
+- [ ] Sprint, walking, jumps, squats
 - [ ] Riding out of the saddle, time trial position
 - [ ] A fixed public test set with a DOI
 - [ ] Motion blur, lens distortion, phone compression

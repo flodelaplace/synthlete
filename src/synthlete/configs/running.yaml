@@ -12,6 +12,7 @@ motion:
   stance_knee: {uniform: [37, 47]}           # largest knee flexion while the foot is on the ground
   heel_kick: {uniform: [0.88, 1.12]}         # 1 = usual for this speed
   knee_lift: {uniform: [0.85, 1.15]}
+  bounce: {uniform: [0.75, 1.45]}            # high: short contacts and long flights, the body rises more
   push_off: {uniform: [0.65, 1.35]}          # low: small steps under the body, high: the leg pushes far behind
   overstride: {uniform: [0, 0.05]}           # the foot lands further ahead of the body
   trunk_lean: {uniform: [0, 15]}
@@ -26,7 +27,7 @@ motion:
   arm_swing: {uniform: [0.55, 1.4]}
   arms_across: {uniform: [0.2, 1.8]}         # high: the hands cross the middle of the body
   elbows_out: {uniform: [3, 24]}
-  elbow_flexion: {uniform: [65, 115]}
+  elbow_flexion: {uniform: [65, 105]}
   asymmetry: {uniform: [0, 1.5]}             # difference between left and right
   cycle_variability: {uniform: [0.5, 1.5]}   # difference from one step to the next
   duration: 8
@@ -46,5 +47,7 @@ look:
   shoes: {choice: [white, black, red, blue, yellow, orange]}
   scene: {choice: [lab, clinic, gym, home, studio, track, path, road]}
   treadmill: {choice: [true, false]}         # for the laboratory. The other rooms always have a treadmill, outdoors never
+  glasses: {choice: [outdoors, false]}       # outdoors: only on the road, the track or the trail. true: everywhere
+  lens: {choice: [smoke, orange, blue, green, pink]}
   hair: {choice: [bald, shaved, short, curly, bob, ponytail, bun, long]}
   hair_colour: {choice: [black, brown, blond, red, grey]}

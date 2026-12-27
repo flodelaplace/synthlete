@@ -40,5 +40,7 @@ look:
   scene: {choice: [studio, lab, clinic, gym, home, workshop, road]}
   helmet: {choice: [true, true, false]}
   helmet_colour: {choice: [white, black, red, blue, green]}
+  glasses: {choice: [outdoors, false]}       # outdoors: only on the road, the track or the trail. true: everywhere
+  lens: {choice: [smoke, orange, blue, green, pink]}
   hair: {choice: [bald, shaved, short, curly, bob, ponytail, bun, long]}
   hair_colour: {choice: [black, brown, blond, red, grey]}

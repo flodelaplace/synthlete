@@ -19,6 +19,7 @@ from cameras import between  # noqa: E402
 
 SKIN = {"very_light": (.80, .55, .44), "light": (.62, .38, .27), "medium": (.40, .22, .13), "dark": (.17, .085, .048), "very_dark": (.060, .030, .018)}
 HAIR = {"black": (.012, .009, .008), "brown": (.075, .036, .017), "blond": (.46, .29, .11), "red": (.30, .075, .018), "grey": (.33, .33, .34)}
+LENS = {"smoke": (.015, .016, .020), "orange": (.85, .22, .02), "blue": (.03, .16, .75), "green": (.05, .50, .16), "pink": (.75, .08, .30)}
 SHOES = {"white": ((.74, .74, .75), (.10, .10, .11)), "black": ((.03, .03, .035), (.55, .55, .56)), "red": ((.55, .035, .03), (.80, .80, .78)), "blue": ((.03, .12, .45), (.80, .80, .78)), "yellow": ((.62, .72, .04), (.05, .05, .06)), "orange": ((.75, .19, .03), (.05, .06, .20))}
 OUTFIT = {
     "black": {"jersey": (.018, .018, .022), "band": (.55, .56, .58), "shorts": (.012, .012, .015)},
@@ -143,6 +144,8 @@ class Athlete:
             self.hairdo(look.get("helmet", True), z["vertices"][0].astype(float))
             if look.get("helmet", True):
                 self.helmet(look)
+            if look.get("glasses", False):
+                self.glasses(look)
 
     def regions(self):
         p, j = self.rest, self.j
@@ -167,7 +170,7 @@ class Athlete:
         lower = side(lambda s: along(j[f"{s}_lowarm"], j[f"{s}_wrist"]))
         sleeve = self.outfit["sleeve"] if not self.baggy or self.outfit["sleeve"] > 1 else .42
         cuff = np.where(lower > .05, -1., sleeve - upper) if sleeve <= 1 else np.where(lower < .2, .5, .93 - lower)
-        jersey = np.where(arm, cuff, np.minimum((p[:, 1] - hips[1] - .03) * 4, (neck + .035 - p[:, 1]) * 8))
+        jersey = np.where(arm, cuff, np.minimum((p[:, 1] - hips[1] - .03) * 4, (neck + (-.045 if self.baggy else .035) - p[:, 1]) * 8))
         hair = np.clip((p[:, 1] - eye[1] - np.interp(front, [0, .3, .5, .72, .9, 1], [-.055, -.03, .02, .05, .068, .075])) * 10, -1, 1)
         self.fields = {
             "shorts": shorts, "jersey": jersey, "sock": np.where(arm, -1., shin - .70), "shoe": np.where(arm, -1., (ankle - p[:, 1]) * 10),
@@ -475,6 +478,29 @@ class Athlete:
         for s in (-1, 1):
             parts.append(tube([[s * half, eye[1] + .04, c[2] + .02], [s * (half - .004), eye[1] - .04, c[2] + .015], [s * .035, chin[1] + .012, chin[2] - .02], chin], .0035, strap, smooth=True))
         self.attached.append((who, parts))
+
+    def glasses(self, look):
+        """Sports glasses: one wide curved lens, a frame along its top, arms that go over the ears."""
+        p, eye = self.rest, self.eye
+        near = self.head & (np.abs(p[:, 1] - eye[1]) < .006)
+        k = np.abs(p[near][:, 0]).max() / .083                 # width of this head
+        a = np.radians(np.linspace(-78, 78, 53))
+        x, z = .073 * np.sin(a), -.020 + .055 * np.cos(a)
+        side = np.abs(a / a.max()) ** 3
+        top, low = .021 - .006 * side, -.024 + .017 * side + .019 * np.exp(-(x / .013) ** 2)          # room for the nose
+        rows = [np.stack([x, top + (low - top) * t, z - .007 * t ** 1.5], 1) * k + eye for t in np.linspace(0, 1, 9)]
+        n = len(a)
+        quads = [(r * n + i, r * n + i + 1, r * n + n + i + 1, r * n + n + i) for r in range(len(rows) - 1) for i in range(n - 1)]
+        lens = mesh_object("lens", np.concatenate(rows), quads, material("lens", LENS[look.get("lens", "smoke")], .07, .75, coat=1.))
+        q = lens.modifiers.new("thick", "SOLIDIFY")
+        q.thickness = .0014
+        dark = material("frame", (.02, .02, .022), .35, coat=.3)
+        parts = [lens, tube(rows[0], .0021, dark)]
+        for s in (-1, 1):
+            hinge = rows[0][-1 if s > 0 else 0]
+            arm = np.array([[.0785 * s, .013, -.045], [.0835 * s, .012, -.078], [.0830 * s, -.004, -.098]]) * k + eye
+            parts.append(tube([hinge, hinge + [s * .001, 0, -.004], *arm], [.0032, .0030, .0024, .0020, .0018], dark, smooth=True))
+        self.attached.append((np.where(self.head & (p[:, 1] > eye[1] - .03))[0], parts))
 
     def trainers(self, _):
         """Running shoes: a thick sole that curves up at both ends, a knitted upper, laces."""

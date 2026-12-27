@@ -194,7 +194,13 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     else:
         camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed if outside else 0., place, DECK if treadmill else 0.)
         points = {"points_2d": project(centres, camera)}
+    seen = points["points_2d"]                                 # whole athlete in the picture, for each camera and each picture
+    points["in_picture"] = ((seen > 0) & (seen < [width, height])).all((-1, -2))
     np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, **({"crank_angle": clip["crank_angle"]} if sport == "cycling" else {"on_the_ground": clip["stance"].astype(bool)}), **points)
+    glasses = look.get("glasses", False)
+    if glasses not in (True, False, "outdoors"):
+        raise ValueError(f"look.glasses is true, false or outdoors, not {glasses}")
+    look["glasses"] = glasses is True or (glasses == "outdoors" and outside)
     extra, more = {}, {}
     if sport == "running":
         extra = {"toes": clip["toes"].astype(np.float32)}

@@ -38,6 +38,23 @@ def _swing(u: np.ndarray, knots, values, slopes) -> np.ndarray:
             + (3 * s ** 2 - 2 * s ** 3) * values[i + 1] + (s ** 3 - s ** 2) * h * slopes[i + 1])
 
 
+def vertical(phase, step: float, contact: float):
+    """Height of the body during a step, metres, mean 0. phase: 0 = middle of the contact, 2 pi = one step later.
+
+    Free fall in the air. On the ground the push rises and falls like half a sine and carries the weight over the whole step.
+    """
+    g, half = 9.81, contact / 2
+    push = g * step * contact / (2 * np.pi)
+
+    def height(at):
+        s = np.abs((np.asarray(at) / (2 * np.pi) + .5) % 1 - .5) * step                    # time from the middle of the contact
+        ground = -g * s ** 2 / 2 + push * (1 - np.cos(np.pi * np.minimum(s, half) / contact))
+        speed = -g * half + push * np.pi / contact                                         # upwards, when the foot leaves
+        edge, fly = -g * half ** 2 / 2 + push, s - half
+        return np.where(s <= half, ground, edge + speed * fly - g * fly ** 2 / 2)
+    return height(phase) - height(np.linspace(0, 2 * np.pi, 400, endpoint=False)).mean()
+
+
 def _ease(x):
     x = np.clip(x, 0, 1)
     return x * x * (3 - 2 * x)
@@ -73,7 +90,7 @@ class _Leg:
     def bend(self, dy, dz):
         """Thigh angle (forwards positive) and knee flexion that bring the ankle at (dy, dz) from the hip."""
         d = np.sqrt(dy ** 2 + dz ** 2)
-        reach = np.clip(d, None, .998 * (self.thigh + self.shin))
+        reach = np.clip(d, None, .9985 * (self.thigh + self.shin))
         knee = np.pi - np.arccos(np.clip((self.thigh ** 2 + self.shin ** 2 - reach ** 2) / (2 * self.thigh * self.shin), -1, 1))
         inner = np.arccos(np.clip((self.thigh ** 2 + reach ** 2 - self.shin ** 2) / (2 * self.thigh * reach), -1, 1))
         return np.arctan2(dz, -dy) + inner, knee, d / (self.thigh + self.shin)
@@ -122,7 +139,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     vary, habit = float(mo["cycle_variability"]), np.random.default_rng([seed, 2]).standard_normal(8).clip(-2, 2) * mo["asymmetry"]
     step = 60. / mo["cadence"]
     push = float(mo["push_off"]) - 1
-    contact = min(usual_contact(speed) * mo["contact_time"] * (1 + .25 * push), .92 * step)
+    contact = min(usual_contact(speed) * mo["contact_time"] * (1 + .25 * push) * (1 - .45 * (mo["bounce"] - 1)), .92 * step)
     count = int(t[-1] / step) + 9 if n else 9
     land = np.cumsum(step * (1 + .010 * vary * rng.standard_normal(count).clip(-2, 2))) - 4 * step - rng.uniform(0, 2 * step)
     order = [("l", "r")[i % 2] for i in range(count)]
@@ -133,7 +150,9 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     middle = land + stay / 2
     phase = 2 * np.pi * np.interp(t, middle, np.arange(count))                             # 0 = middle of a stance
     both_mid = lambda at: 2 * np.pi * np.interp(at, middle, np.arange(count))
-    rise = .92 * 9.81 / (2 * np.pi / step) ** 2 * mo["bounce"]
+    more = 1 + .35 * (mo["bounce"] - 1)                        # the hips of a bouncy runner move more than the rest of the body
+    lift = lambda at: more * vertical(both_mid(at), step, contact)
+    rise = float(np.ptp(more * vertical(np.linspace(0, 2 * np.pi, 200), step, contact)))
     stride = lambda at: np.pi * np.interp(at, middle, np.arange(count)) + (0 if order[0] == "l" else np.pi)    # 0 = middle of left stance, pi = right
     drift = _smooth_noise(rng, n, fps, 2.5, 3) * [.012, 0, .018] * vary
     turns = {"yaw": np.radians(mo["pelvis_rotation"] * (1 + .4 * push)), "drop": np.radians(mo["pelvic_drop"] / 2)}
@@ -141,7 +160,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     def pelvis(at):
         """Height above its mean, sideways shift, and rotation (pitch, yaw, roll) of the pelvis at any instant."""
         q = stride(at)
-        return -rise * np.cos(both_mid(at)), mo["pelvis_sway"] * np.cos(q - .2), np.stack([.35 * np.radians(mo["trunk_lean"]) + np.radians(1.5) * np.cos(2 * q + .5), turns["yaw"] * np.sin(q + .25), turns["drop"] * np.cos(q - .35)], -1)
+        return lift(at), mo["pelvis_sway"] * np.cos(q - .2), np.stack([.35 * np.radians(mo["trunk_lean"]) + np.radians(1.5) * np.cos(2 * q + .5), turns["yaw"] * np.sin(q + .25), turns["drop"] * np.cos(q - .35)], -1)
 
     root = body.index("root_rx", "root_ry", "root_rz")
     twist = body.index("spine_twist0", "spine_twist1")
@@ -165,7 +184,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
         return k.cpu().numpy().astype(float) + centre[:, None], rot, centre
 
     ahead = .36 * speed * contact
-    leave = np.radians(np.interp(speed, [2, 3.3, 6], [52, 58, 66]) + 16 * push)
+    leave = np.radians(np.interp(speed, [2, 3.3, 6], [56, 62, 69]) + 16 * push)
 
     def stance_side(c, at, k):
         """Foot of leg c during its contact number k: pitch, point under the ball (y, z), toe bend."""
@@ -192,7 +211,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
             far.append(share.max())
             ends.append((share[0], share[-1]))
         gap, (first, last) = mo["stance_knee"] - np.mean(flex), np.mean(ends, 0)
-        too_long = max(far) - .990
+        too_long = max(far) - .9945
         if turn < 40:
             ahead += float(np.clip(.25 * (last - first), -.02, .02))
         elif turn == 40:
@@ -298,8 +317,8 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     wander = {c: _smooth_noise(rng, n, fps, 1.5)[:, 0] for c in SIDES}
     for c in SIDES:
         beat = np.cos(q + (np.pi / 2 if c == "l" else -np.pi / 2) + .10)                   # each arm with the opposite leg
-        a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat - np.radians(10))              # arm angle, forwards positive
-        bend = T(np.radians(mo["elbow_flexion"]) + np.radians(9) * beat)
+        a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat - np.radians(23))              # arm angle, forwards positive: the elbow goes back more than forwards
+        bend = T(np.radians(mo["elbow_flexion"]) + np.radians(5) * beat)
         o = side[c]
         along = torch.stack([torch.full_like(a, o * float(np.tan(np.radians(mo["elbows_out"])))), -torch.cos(a), torch.sin(a)], 1)
         fore = torch.stack([-o * mo["arms_across"] * (.22 + .16 * torch.sin(a + .2)), -torch.cos(a + bend), torch.sin(a + bend)], 1)
@@ -334,7 +353,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     ground = verts[:, :, 1].amin(1).cpu().numpy()
     checks = {"foot_error_mm": error, "foot_error_in_the_air_mm": error_air, "lowest_skin_mm": float(ground.min()) * 1000, "longest_reach": float(np.max(far)), "lands_ahead": float(ahead), "lowest_shoe_mm": float(min(low[c].min() for c in SIDES)) * 1000,
               **{f"stance_knee_{c}": float(knee[c][stance[c] > 0].max()) if stance[c].any() else 0. for c in SIDES}, **{f"swing_knee_{c}": float(knee[c].max()) for c in SIDES},
-              "contact_time": float(stay.mean()), "flight_time": float(step - stay.mean()), "rise": 2 * rise, "speed": speed, "cadence": float(mo["cadence"]),
+              "contact_time": float(stay.mean()), "flight_time": float(step - stay.mean()), "rise": rise, "speed": speed, "cadence": float(mo["cadence"]),
               "largest_step_deg": float(torch.rad2deg((P[1:, 3:68] - P[:-1, 3:68]).abs().max())) * fps / 60. if n > 1 else 0.,
               "bmi": body.bmi(shape[None], identity), "height": float(cfg["body"]["height"])}
     checks["valid"] = bool(error < 8 and error_air < 20 and checks["longest_reach"] < .998 and checks["lowest_shoe_mm"] > -6)

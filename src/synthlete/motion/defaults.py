@@ -26,7 +26,7 @@ RUNNING = {
         "speed": 3.3, "cadence": 170., "duration": 8.,
         "foot_strike": "rearfoot",
         "contact_time": 1.0,       # 1 = usual for this speed, 1.1 = 10 % longer
-        "bounce": 1.0,             # 1 = usual rise of the body for this cadence
+        "bounce": 1.0,             # 1 = usual. 1.4 = short contacts, long flights, the body rises more
         "push_off": 1.0,           # 1.4 = the leg pushes far behind the body, 0.6 = small steps under the body
         "overstride": 0.,          # the foot lands further ahead of the body by this much, m
         "stance_knee": 42.,        # largest knee flexion while the foot is on the ground, degrees
@@ -44,7 +44,7 @@ RUNNING = {
         "arm_swing": 1.0,
         "arms_across": 1.0,        # 0 = the hands move straight ahead, 1 = usual, 2 = they cross the middle of the body
         "elbows_out": 9.,          # angle between the upper arm and the trunk, seen from the front, degrees
-        "elbow_flexion": 85., "gaze": -4.,
+        "elbow_flexion": 82., "gaze": -4.,
         "asymmetry": 1.0, "cycle_variability": 1.0,
         "run_length": 6.,         # when the runner crosses the picture: length of the run, m
     },
