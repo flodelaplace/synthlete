@@ -601,7 +601,7 @@ class Clothes:
             t.links.new(noise.outputs["Fac"], bump.inputs["Height"])
             t.links.new(bump.outputs["Normal"], surface.inputs["Normal"])
             o = mesh_object(name, z[f"{name}_points"][0], z[f"{name}_faces"], m)
-            for kind, values in (("SMOOTH", {"iterations": 2, "factor": .5}), ("SUBSURF", {"levels": 1, "render_levels": 1}), ("SOLIDIFY", {"thickness": .0016, "offset": 0.})):
+            for kind, values in (("SUBSURF", {"levels": 1, "render_levels": 1}), ("SOLIDIFY", {"thickness": .0016, "offset": 0.})):
                 q = o.modifiers.new(kind.lower(), kind)
                 for k, v in values.items():
                     setattr(q, k, v)

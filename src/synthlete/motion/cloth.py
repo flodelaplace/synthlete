@@ -90,6 +90,42 @@ def _normals(x: torch.Tensor, faces: torch.Tensor) -> torch.Tensor:
     return torch.nn.functional.normalize(n, dim=1)
 
 
+def poking(x: torch.Tensor, faces: torch.Tensor, under: torch.Tensor, normal: torch.Tensor):
+    """For every point below a cloth: the triangle that covers it, and how far it comes out of it (negative = well inside)."""
+    a, b, c = x[faces[:, 0]], x[faces[:, 1]], x[faces[:, 2]]
+    n = torch.nn.functional.normalize(torch.linalg.cross(b - a, c - a), dim=1)
+    t = torch.cdist(under, (a + b + c) / 3).topk(8, largest=False).indices
+    p, u, w = under[:, None] - a[t], (b - a)[t], (c - a)[t]
+    out = (p * n[t]).sum(2)
+    uu, ww, uw, pu, pw = (u * u).sum(2), (w * w).sum(2), (u * w).sum(2), (p * u).sum(2), (p * w).sum(2)
+    size = (uu * ww - uw * uw).clamp(min=1e-14)
+    s, r = (ww * pu - uw * pw) / size, (uu * pw - uw * pu) / size
+    covers = (s > -.05) & (r > -.05) & (s + r < 1.05) & ((n[t] * normal[:, None]).sum(2) > .2) & (out.abs() < .06)
+    best = torch.where(covers, out.abs(), torch.full_like(out, 9.)).min(1)
+    rows = torch.where(best.values < 9)[0]
+    k = best.indices[rows]
+    return rows, t[rows, k], out[rows, k]
+
+
+def _tidy(x: torch.Tensor, faces: torch.Tensor, ring: torch.Tensor, count: torch.Tensor, layers: list) -> torch.Tensor:
+    """Smooth the cloth of one picture, then push it out wherever something below comes through a triangle."""
+    for _ in range(2):
+        x = x + .5 * (torch.zeros_like(x).index_add_(0, ring[:, 0], x[ring[:, 1]]) / count - x)
+    smooth = x
+    for _ in range(5):
+        for under, normal, gap in layers:
+            _, t, out = poking(x, faces, under, normal)
+            push = torch.where(out < .025, (out + gap).clamp(min=0), 0.)       # further out it belongs to another fold
+            if not (push > 1e-4).any():
+                continue
+            lift = torch.zeros(len(x)).scatter_reduce(0, faces[t].ravel(), push.repeat_interleave(3), "amax")
+            spread = torch.zeros(len(x)).index_add_(0, ring[:, 0], lift[ring[:, 1]]) / count[:, 0]
+            x = x + _normals(x, faces) * torch.maximum(lift, .7 * spread)[:, None]
+            moved = x - smooth                                 # never far, or a fold under the arm would jump
+            x = smooth + moved * (.02 / moved.norm(dim=1, keepdim=True).clamp(min=.02))
+    return x
+
+
 @torch.no_grad()
 def dress(clip: dict, sleeve: float = .60, ease: float = 1., seed: int = 0) -> dict[str, dict]:
     """T-shirt and shorts for a clip: faces, and points for every picture."""
@@ -197,5 +233,12 @@ def dress(clip: dict, sleeve: float = .60, ease: float = 1., seed: int = 0) -> d
                     normal = _normals(now, solid_faces)
                 x, v = step(x, v, now, before, normal, drag)
             frames.append(x.clone())
+        below = torch.as_tensor(np.where(fields[name] > -.02)[0])
+        for i, x in enumerate(frames):
+            layers = [(motion[i][below], _normals(motion[i], skin)[below], .005)]
+            if "shorts" in out:
+                lower = torch.as_tensor(out["shorts"]["points"][i])
+                layers.append((lower, _normals(lower, torch.as_tensor(out["shorts"]["faces"])), .005))
+            frames[i] = _tidy(x, f, ring, count, layers)
         out[name] = {"faces": g.faces, "points": torch.stack(frames).numpy(), "inside": inside, "shape": shape}
     return out
