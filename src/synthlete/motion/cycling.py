@@ -9,27 +9,9 @@ import numpy as np
 import torch
 
 from ..body.mhr import MHRBody, solve
+from .defaults import CYCLING as DEFAULTS
 
 BB_HEIGHT = .27                                   # bottom bracket above the ground, m
-DEFAULTS = {
-    "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0, "figure": 0.},
-    "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
-             "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.},
-    "motion": {
-        "cadence": 88., "duration": 8., "gaze": -20.,
-        "ankle_range": 24.,        # total ankle movement during a turn, degrees
-        "ankle_phase": 285.,       # crank angle where the ankle is the most extended (0 = top, 90 = forward)
-        "toe_down": 18.,           # mean foot pitch, degrees
-        "knee_out": 0.,            # mean sideways position of the knee, m, positive = outwards
-        "knee_sway": .006,         # the knee moves sideways by this much each way during a turn, m
-        "knee_sway_phase": 330.,   # crank angle where the knee is the furthest out
-        "pelvis_rock": 2.,         # the pelvis tips from side to side by this much each way, degrees
-        "asymmetry": 1.0,          # 0 = both legs alike, 1 = natural left/right differences
-        "cycle_variability": 1.0,  # 0 = every turn identical, 1 = natural
-        "fatigue": 0.,             # slow drift until the end of the clip: heels drop, knees open, pelvis rocks more
-    },
-    "camera": {"fps": 30},
-}
 SIDES = {"l": 1., "r": -1.}
 _LEG = ("upleg_twist", "upleg_ry", "upleg_rz", "knee_bend", "lowleg_twist", "foot_bend", "foot_lean0")
 _ARM = ("clavicle_ry", "clavicle_rz", "uparm_twist", "uparm_ry", "uparm_rz", "elbow_bend", "lowarm_twist", "wrist_ry", "wrist_rz")

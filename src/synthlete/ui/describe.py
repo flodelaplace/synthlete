@@ -31,11 +31,45 @@ CYCLING = {
     ("camera", "distance"): ("Distance", "m", 2.4, 6, .1, ""),
     ("camera", "field_of_view"): ("Field of view", "°", 35, 90, 1, "Phone: about 60 to 70"),
 }
+RUNNING = {
+    **{k: v for k, v in CYCLING.items() if k[0] in ("body", "camera")},
+    ("motion", "speed"): ("Speed", "m/s", 1.8, 8, .1, "3.3 m/s = 12 km/h"),
+    ("motion", "cadence"): ("Cadence", "steps/min", 140, 220, 1, "At the same speed, more steps are shorter steps"),
+    ("motion", "push_off"): ("Push-off", "", .6, 1.4, .05, "Low: small steps under the body. High: the leg pushes far behind"),
+    ("motion", "contact_time"): ("Contact time", "", .8, 1.25, .01, "1 = usual for this speed"),
+    ("motion", "bounce"): ("Bounce", "", .5, 1.4, .05, "1 = usual rise of the body for this cadence"),
+    ("motion", "overstride"): ("Overstride", "m", -.05, .12, .01, "The foot lands further ahead of the body"),
+    ("motion", "stance_knee"): ("Knee during stance", "°", 30, 55, 1, "Largest flexion with the foot on the ground, about. More if the leg would be too short"),
+    ("motion", "heel_kick"): ("Heel kick", "", .7, 1.3, .02, "Knee flexion of the swinging leg, 1 = usual for this speed"),
+    ("motion", "knee_lift"): ("Knee lift", "", .7, 1.4, .02, "1 = usual for this speed"),
+    ("motion", "trunk_lean"): ("Trunk lean", "°", -3, 20, 1, "Forwards, from vertical"),
+    ("motion", "trunk_sway"): ("Trunk sway", "°", 0, 8, .5, "The chest leans from side to side, each way"),
+    ("motion", "trunk_rotation"): ("Shoulder rotation", "", .3, 2, .1, "1 = usual"),
+    ("motion", "pelvis_sway"): ("Hip sway", "m", 0, .05, .002, "The hips move from side to side, each way"),
+    ("motion", "pelvic_drop"): ("Pelvic drop", "°", 0, 14, .5, "On the side of the swinging leg"),
+    ("motion", "pelvis_rotation"): ("Pelvis rotation", "°", 0, 15, .5, "Each way"),
+    ("motion", "step_width"): ("Step width", "m", -.06, .18, .01, "Negative: the feet cross the middle line"),
+    ("motion", "toe_out"): ("Toes outwards", "°", -8, 25, 1, ""),
+    ("motion", "knee_in"): ("Knees inwards", "m", -.02, .05, .005, "During stance"),
+    ("motion", "arm_swing"): ("Arm swing", "", .2, 1.8, .05, "1 = usual for this speed"),
+    ("motion", "arms_across"): ("Arms across", "", 0, 2, .1, "0 = hands straight ahead, 2 = they cross the middle of the body"),
+    ("motion", "elbows_out"): ("Elbows out", "°", 0, 35, 1, "Arm away from the trunk"),
+    ("motion", "elbow_flexion"): ("Elbow flexion", "°", 45, 130, 1, ""),
+    ("motion", "gaze"): ("Gaze", "°", -40, 10, 2, "0 = straight ahead, negative = down"),
+    ("motion", "asymmetry"): ("Left / right difference", "", 0, 3, .1, "1 = natural"),
+    ("motion", "cycle_variability"): ("Step to step variation", "", 0, 3, .1, "1 = natural"),
+    ("motion", "duration"): ("Duration", "s", 2, 30, 1, ""),
+    ("motion", "run_length"): ("Length of the run", "m", 3, 14, .5, "When the runner crosses the picture: laboratory, or a fixed camera outdoors"),
+}
+SETTINGS = {"cycling": CYCLING, "running": RUNNING}
 CHOICES = {
     ("camera", "side"): ("Side filmed", ["left", "right"]),
     ("camera", "type"): ("Camera", ["tripod", "handheld", "car", "roadside", "drone"]),
     ("camera", "fps"): ("Frames per second", [25, 30, 50, 60]),
-    ("look", "scene"): ("Scenery", ["studio", "lab", "clinic", "gym", "home", "workshop", "road"]),
+    ("look", "scene"): ("Scenery", ["studio", "lab", "clinic", "gym", "home", "workshop", "road", "track", "path"]),
+    ("look", "treadmill"): ("Treadmill in the laboratory", [False, True]),
+    ("motion", "foot_strike"): ("Foot strike", ["rearfoot", "midfoot", "forefoot"]),
+    ("look", "shoes"): ("Shoes", ["white", "black", "red", "blue", "yellow", "orange"]),
     ("look", "skin"): ("Skin", ["very_light", "light", "medium", "dark", "very_dark"]),
     ("look", "hair"): ("Hair", ["bald", "shaved", "short", "curly", "bob", "ponytail", "bun", "long"]),
     ("look", "hair_colour"): ("Hair colour", ["black", "brown", "blond", "red", "grey"]),
@@ -45,15 +79,18 @@ CHOICES = {
     ("look", "helmet_colour"): ("Helmet colour", ["black", "white", "red", "blue", "green"]),
     ("bike", "colour"): ("Bike colour", ["black", "white", "red", "blue", "green"]),
 }
+NOT_FOR = {"cycling": {("look", "treadmill"), ("motion", "foot_strike"), ("look", "shoes")}, "running": {("look", "helmet"), ("look", "helmet_colour"), ("bike", "colour")}}
 GROUPS = {"body": "Body", "bike": "Position on the bike", "motion": "Movement", "camera": "Camera", "look": "Look"}
 
 
-def page_settings() -> list[dict]:
-    from ..motion.cycling import DEFAULTS
+def page_settings(sport: str = "cycling") -> list[dict]:
+    from ..motion import defaults
+    values = getattr(defaults, sport.upper())
     out = []
     for g, title in GROUPS.items():
-        rows = [{"key": k, "label": v[0], "unit": v[1], "low": v[2], "high": v[3], "step": v[4], "help": v[5], "default": DEFAULTS.get(g, {}).get(k)}
-                for (group, k), v in CYCLING.items() if group == g]
-        rows += [{"key": k, "label": v[0], "choices": v[1]} for (group, k), v in CHOICES.items() if group == g]
-        out.append({"group": g, "title": title, "rows": rows})
+        rows = [{"key": k, "label": v[0], "unit": v[1], "low": v[2], "high": v[3], "step": v[4], "help": v[5], "default": values.get(g, {}).get(k)}
+                for (group, k), v in SETTINGS[sport].items() if group == g]
+        rows += [{"key": k, "label": v[0], "choices": v[1]} for (group, k), v in CHOICES.items() if group == g and (group, k) not in NOT_FOR[sport]]
+        if rows:
+            out.append({"group": g, "title": title, "rows": rows})
     return out

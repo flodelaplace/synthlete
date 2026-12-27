@@ -19,17 +19,20 @@ from .assets import MODEL, mhr_folder, missing
 QUALITY = {"preview": (640, 360, 12), "standard": (1280, 720, 32), "high": (1920, 1080, 64)}
 CAMERA = {"azimuth": 60., "side": "left", "height": 1.1, "distance": 3.1, "field_of_view": 62., "fps": 30, "type": "tripod"}
 OUTDOOR_CAMERAS = ("car", "roadside", "drone")
+OUTDOORS = ("road", "track", "path")
+DECK = .17                                         # height of the belt of the treadmill, m
 
 
 def asset_folder() -> Path:
     return Path(os.environ.get("SYNTHLETE_ASSETS", Path.home() / ".cache" / "synthlete"))
 
 
-def camera_path(settings: dict, frames: int, width: int, height: int, seed: int, speed: float = 0.) -> dict:
+def camera_path(settings: dict, frames: int, width: int, height: int, seed: int, speed: float = 0., place: np.ndarray | None = None, deck: float = 0.) -> dict:
     """Pinhole camera, OpenCV convention: x to the right of the picture, y down, z ahead.  p = K (R (X - position)).
 
     Positions are given in axes that travel with the athlete. Types: tripod, handheld, and on the road car (a vehicle
     rides alongside), roadside (the camera stays put and turns while the athlete passes), drone (flies slowly around).
+    `place` is where the athlete is along the way when the axes stay on the ground: a hand-held camera then turns to follow.
     """
     c = {**CAMERA, **settings}
     kind = c["type"]
@@ -58,7 +61,11 @@ def camera_path(settings: dict, frames: int, width: int, height: int, seed: int,
     elif kind == "roadside":
         d, along = np.maximum(d, 3.6), -speed * (t - t[-1] / 2)
     target = np.stack([shake(.03, .45), .93 + shake(.025, .6), .08 + shake(.03, .4)], 1)
+    target[:, 1] += deck
+    if place is not None and kind != "tripod":
+        target[:, 2] += place[:frames]
     position = np.stack([side * d * np.sin(az) + shake(.015, .6), lift + shake(.02, .8), d * np.cos(az) + .08 + along + shake(.015, .5)], 1)
+    position[:, 1] += deck
     ahead = target - position
     ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
     right = np.cross(ahead, [0., 1., 0.])
@@ -125,29 +132,58 @@ def _body(folder: Path, device: str):
 
 def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", assets=None, device: str = "cpu") -> dict:
     """Everything except the pictures."""
-    from .motion import cycling
+    from .motion import movement
     folder, assets = Path(folder), Path(assets or asset_folder())
     folder.mkdir(parents=True, exist_ok=True)
-    if settings.get("sport", "cycling") != "cycling":
-        raise ValueError(f"no movement yet for {settings['sport']}")
+    sport = settings.get("sport", "cycling")
+    module, move = movement(sport)
+    look = {**settings.get("look", {})}
+    outside = look.get("scene", "studio") in OUTDOORS
+    treadmill = sport == "running" and not outside and (look.get("scene", "studio") != "lab" or bool(look.get("treadmill", False)))
     body = _body(mhr_folder(assets), device)
     several = rig.expand(settings, CAMERA, seed)
-    asked = float(cycling.settings(settings)["motion"]["duration"])
+    moving = module.settings(settings)["motion"]
+    asked, late = float(moving["duration"]), max(c["delay"] for c in several) if several else 0.
+    # the runner crosses the picture in front of cameras that stand still, otherwise the axes travel with the athlete
+    crossing = sport == "running" and not treadmill and (not outside or bool(several) or settings.get("camera", {}).get("type", "tripod") == "tripod")
+    if crossing:
+        asked = min(asked, float(moving["run_length"]) / float(moving["speed"]))
+        settings = {**settings, "motion": {**settings.get("motion", {}), "duration": asked}}
     if several:                                                # the truth goes on until the last camera stops
-        late = max(c["delay"] for c in several)
         settings = {**settings, "motion": {**settings.get("motion", {}), "duration": asked + late}}
-    clip = cycling.ride(body, settings, seed)
+    clip = move(body, settings, seed)
+    fit, clothes = look.get("fit", "tight"), {}
+    if fit not in ("tight", "loose"):
+        raise ValueError(f"look.fit is tight or loose, not {fit}")
+    if fit == "loose":                                         # worked out in the axes of the athlete
+        from .motion import cloth
+        for name, c in cloth.dress(clip, sleeve=2. if look.get("outfit") == "long_sleeves" else .60, seed=seed).items():
+            clothes |= {f"{name}_faces": c["faces"], f"{name}_points": c["points"].astype(np.float32)}
+    place = (np.arange(len(clip["vertices"])) / clip["fps"] - asked / 2) * clip["speed"] if crossing else None
+    if crossing or treadmill:                                  # from the axes of the athlete to those of the ground
+        shift = np.zeros((len(clip["vertices"]), 1, 3))
+        shift[..., 1], shift[..., 2] = DECK if treadmill else 0., 0. if place is None else place[:, None]
+        clip["vertices"], clip["joints"] = clip["vertices"] + shift, clip["joints"] + shift
+        clip["truth"]["landmarks"] = {k: v + shift.reshape(len(shift), *[1] * (v.ndim - 2), 3) for k, v in clip["truth"]["landmarks"].items()}
+        clothes = {k: v + shift.astype(np.float32) if k.endswith("points") else v for k, v in clothes.items()}
     result = _ground_truth(clip, folder, assets)
     width, height, samples = QUALITY[quality]
-    turns = clip["settings"]["motion"]["cadence"] / 60.
-    speed = turns * 2.11 * 2.9 if settings.get("look", {}).get("scene") == "road" else 0.         # wheel of 2.11 m, gear of 2.9
+    if sport == "cycling":
+        speed = clip["settings"]["motion"]["cadence"] / 60. * 2.11 * 2.9 if outside else 0.        # wheel of 2.11 m, gear of 2.9
+    else:
+        speed = 0. if crossing else clip["speed"]              # how fast the ground (or the belt) goes by in these axes
+    if crossing and several:                                   # nobody runs into a camera
+        for c in several:
+            a, end = np.radians(c["azimuth"]), float(np.abs(place).max()) + 1.2
+            if abs(c["distance"] * np.sin(a)) < .9 and abs(c["distance"] * np.cos(a)) < end:
+                c["distance"] = end / abs(np.cos(a))
     from .truth.landmarks import CENTRES
     centres, fps = np.stack([clip["truth"]["landmarks"][n] for n in CENTRES], 1), clip["fps"]
     count = int(round(asked * fps))
     if several:
         views, seen = [], []
         for c in several:
-            still = camera_path(c, 1, width, height, seed)
+            still = camera_path(c, 1, width, height, seed, deck=DECK if treadmill else 0.)
             view = {"name": c["name"], "delay": c["delay"], "camera_matrix": still["camera_matrix"], **{k: still["camera_path"][k][0] for k in ("position", "rotation")}}
             at = rig.between(centres, np.arange(count) + c["delay"] * fps)
             seen.append(project(at, {"camera_matrix": still["camera_matrix"], "camera_path": {k: np.repeat([view[k]], count, 0) for k in ("position", "rotation")}}))
@@ -156,31 +192,31 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
         rig.write(folder / "calibration", views, width, height, fps)
         points = {"cameras": [v["name"] for v in views], "points_2d": np.stack(seen)}
     else:
-        camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed)
+        camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed if outside else 0., place, DECK if treadmill else 0.)
         points = {"points_2d": project(centres, camera)}
-    np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, crank_angle=clip["crank_angle"], **points)
+    np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, **({"crank_angle": clip["crank_angle"]} if sport == "cycling" else {"on_the_ground": clip["stance"].astype(bool)}), **points)
+    extra, more = {}, {}
+    if sport == "running":
+        extra = {"toes": clip["toes"].astype(np.float32)}
+        more = {"treadmill": treadmill, "deck": DECK, "crossing": crossing, "run_end": float(np.abs(place).max()) if crossing else 0.}
+        look["helmet"] = False
+        with (folder / "events.csv").open("w", newline="", encoding="utf-8") as f:
+            table = csv.writer(f)
+            table.writerows([("time_s", "side", "event"), *((f"{when:.4f}", {"l": "left", "r": "right"}[c], what) for when, c, what in clip["events"])])
     ball = {c: clip["joint_names"].index(f"{c}_ball") for c in "lr"}
     heel = {c: clip["joint_names"].index(f"{c}_subtalar") for c in "lr"}
     foot = lambda j, c: j[..., ball[c], :] - j[..., heel[c], :]
     pitch = np.stack([-np.arctan2(foot(clip["joints"], c)[:, 1], foot(clip["joints"], c)[:, 2]) + np.arctan2(foot(clip["rest_joints"], c)[1], foot(clip["rest_joints"], c)[2]) for c in "lr"], 1)
-    look, clothes = settings.get("look", {}), {}
-    fit = look.get("fit", "tight")
-    if fit not in ("tight", "loose"):
-        raise ValueError(f"look.fit is tight or loose, not {fit}")
-    if fit == "loose":
-        from .motion import cloth
-        for name, c in cloth.dress(clip, sleeve=2. if look.get("outfit") == "long_sleeves" else .60, seed=seed).items():
-            clothes |= {f"{name}_faces": c["faces"], f"{name}_points": c["points"].astype(np.float32)}
-    np.savez(folder / "clip.npz", **clothes, **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle")},
+    np.savez(folder / "clip.npz", **clothes, **extra, **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle") if k in clip},
              faces=clip["faces"], joint_names=clip["joint_names"], pedal_pitch=pitch.astype(np.float32))
-    info = {"sport": "cycling", "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": settings.get("look", {}) | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
-            "checks": clip["checks"], "bottom_bracket": cycling.BB_HEIGHT, "speed": speed, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
+    info = {"sport": sport, "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": look | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
+            "checks": clip["checks"], "bottom_bracket": getattr(module, "BB_HEIGHT", None), "speed": speed, **more, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
             "landmark_error_mm": {"mean": round(float(result["landmark_error_mm"].mean()), 1), "largest": round(float(result["landmark_error_mm"].max()), 1)}, **camera}
     (folder / "clip.json").write_text(json.dumps(info))
     if several:
         settings["motion"]["duration"] = asked
     else:
-        (folder / "camera.json").write_text(json.dumps({"width": width, "height": height, "fps": clip["fps"], "camera_matrix": camera["camera_matrix"], **camera["camera_path"]}))
+        (folder / "camera.json").write_text(json.dumps({"width": width, "height": height, "fps": clip["fps"], "ground_speed": speed if outside else 0., "camera_matrix": camera["camera_matrix"], **camera["camera_path"]}))
     (folder / "settings.yaml").write_text(yaml.safe_dump(settings, sort_keys=False))
     return info
 
@@ -208,7 +244,7 @@ def render(folder, xray: bool = False, frames: list[int] | None = None, progress
 
 def photo(settings: dict, folder, seed: int = 0, quality: str = "preview", skeleton: bool = False, assets=None) -> list[Path]:
     """One picture (and the same with the skeleton), to look at settings without waiting for a video."""
-    settings = {**settings, "motion": {**settings.get("motion", {}), "duration": .4}, "camera": {**settings.get("camera", {}), "fps": 30}}
+    settings = {**settings, "motion": {**settings.get("motion", {}), "duration": .4, "run_length": 99.}, "camera": {**settings.get("camera", {}), "fps": 30}}
     folder = Path(folder)
     prepare(settings, folder, seed, quality, assets)
     out = []
@@ -253,7 +289,7 @@ def write_index(folder) -> None:
                     elif not isinstance(v, list):
                         row[name + k] = v
             flat(yaml.safe_load((path.parent / "settings.yaml").read_text()), "")
-            rows.append({**row, "feet_and_hands_on_the_bike": info["checks"]["valid"], "skeleton_error_mm": info["landmark_error_mm"]["mean"]})
+            rows.append({**row, "movement_ok": info["checks"]["valid"], "skeleton_error_mm": info["landmark_error_mm"]["mean"]})
     with (Path(folder) / "index.csv").open("w", newline="", encoding="utf-8") as f:
         table = csv.DictWriter(f, list(dict.fromkeys(k for r in rows for k in r)))
         table.writeheader()

@@ -19,7 +19,7 @@ from .. import generate, params
 from .describe import page_settings
 
 FILES = {"review.mp4": "video/mp4", "views.mp4": "video/mp4", "video.mp4": "video/mp4", "angles.mot": "text/plain", "markers.trc": "text/plain", "model.osim": "application/xml",
-         "camera.json": "application/json", "settings.yaml": "text/plain", "points.npz": "application/octet-stream"}
+         "camera.json": "application/json", "events.csv": "text/plain", "settings.yaml": "text/plain", "points.npz": "application/octet-stream"}
 ZIPS = {"calibration.zip": "calibration", "videos.zip": "videos"}      # made when asked for
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -35,21 +35,25 @@ class Studio:
         threading.Thread(target=self.work, daemon=True).start()
 
     def preview(self, config: dict, seed: int) -> bytes:
-        """One turn of the pedals: header, faces, then vertices for each picture."""
+        """One turn of the pedals or two steps: header, faces, then vertices for each picture."""
         from ..body.mhr import MHRBody
-        from ..motion import cycling
+        from ..motion import movement
         settings = params.sample(config, seed, 0)
-        turn = 60. / float(settings.get("motion", {}).get("cadence", 88))
+        sport = settings.get("sport", "cycling")
+        module, move = movement(sport)
+        turn = (60. if sport == "cycling" else 120.) / float(module.settings(settings)["motion"]["cadence"])
+        if sport == "running":
+            settings["motion"] = {**settings.get("motion", {}), "cycle_variability": 0.}        # so that the loop closes
         settings["camera"] = {**settings.get("camera", {}), "fps": 24 / turn}
         settings["motion"] = {**settings.get("motion", {}), "duration": turn}
         with self.lock:
             if self.body is None:
                 self.body = MHRBody(generate.mhr_folder(generate.asset_folder()))
-            clip = cycling.ride(self.body, settings, seed * 100003)
+            clip = move(self.body, settings, seed * 100003)
         v = clip["vertices"].astype(np.float32)
-        head = json.dumps({"frames": len(v), "points": v.shape[1], "faces": len(clip["faces"]), "checks": clip["checks"], "settings": params.sample(config, seed, 0),
-                           "saddle": clip["saddle"].tolist(), "hands": clip["knuckles"].tolist(), "bottom_bracket": cycling.BB_HEIGHT, "crank": clip["settings"]["bike"]["crank_length"],
-                           "crank_angle": clip["crank_angle"].tolist()}).encode()
+        bike = {} if sport != "cycling" else {"saddle": clip["saddle"].tolist(), "hands": clip["knuckles"].tolist(), "bottom_bracket": module.BB_HEIGHT,
+                                              "crank": clip["settings"]["bike"]["crank_length"], "crank_angle": clip["crank_angle"].tolist()}
+        head = json.dumps({"sport": sport, "turn": turn, "frames": len(v), "points": v.shape[1], "faces": len(clip["faces"]), "checks": clip["checks"], "settings": params.sample(config, seed, 0), **bike}).encode()
         head += b" " * (-len(head) % 4)
         return struct.pack("<I", len(head)) + head + clip["faces"].astype("<u4").tobytes() + v.astype("<f4").tobytes()
 
@@ -123,7 +127,11 @@ def handler(studio: Studio, port: int, config: str = "cycling"):
             if path == "/":
                 return self.answer((Path(__file__).parent / "page.html").read_bytes(), "text/html; charset=utf-8")
             if path == "/api/settings":
-                return self.json({"groups": page_settings(), "config": start(config)})
+                asked = self.path.partition("?sport=")[2]
+                if asked and asked not in params.sports():
+                    return self.json({"error": "unknown sport"}, 404)
+                shown = start(asked or config)
+                return self.json({"groups": page_settings(shown.get("sport", "cycling")), "config": shown, "sports": params.sports()})
             if path == "/api/clips":
                 return self.json(studio.clips())
             parts = path.strip("/").split("/")

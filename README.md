@@ -150,7 +150,7 @@ The same seed always gives the same rider, and changing one setting leaves the o
 Loose clothes are simulated: they hang, fold and swing with the movement. They never change the true angles.
 
 <!-- settings -->
-<details><summary><b>All the settings</b></summary>
+<details><summary><b>All the settings: cycling</b></summary>
 
 | Setting | Range | What it does |
 |---|---|---|
@@ -191,7 +191,7 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `camera.type` | tripod, handheld, car, roadside, drone | Camera |
 | `camera.fps` | 25, 30, 50, 60 | Frames per second |
 | **Look** | | |
-| `look.scene` | studio, lab, clinic, gym, home, workshop, road | Scenery |
+| `look.scene` | studio, lab, clinic, gym, home, workshop, road, track, path | Scenery |
 | `look.skin` | very_light, light, medium, dark, very_dark | Skin |
 | `look.hair` | bald, shaved, short, curly, bob, ponytail, bun, long | Hair |
 | `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
@@ -199,6 +199,64 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `look.fit` | tight, loose | Clothes |
 | `look.helmet` | true, false | Helmet |
 | `look.helmet_colour` | black, white, red, blue, green | Helmet colour |
+
+</details>
+
+<details><summary><b>All the settings: running</b></summary>
+
+| Setting | Range | What it does |
+|---|---|---|
+| **Body** | | |
+| `body.height` | 1.45 to 2.05 m | Height. Standing height |
+| `body.bmi` | 17 to 36  | Build (BMI). Lean to heavy |
+| `body.figure` | -1.2 to 1.2  | Figure. -1 = typical man, 1 = typical woman |
+| `body.shape_spread` | 0 to 2  | Variety of proportions. 0 = average body, 1 = natural differences in limb length and width |
+| **Movement** | | |
+| `motion.speed` | 1.8 to 8 m/s | Speed. 3.3 m/s = 12 km/h |
+| `motion.cadence` | 140 to 220 steps/min | Cadence. At the same speed, more steps are shorter steps |
+| `motion.push_off` | 0.6 to 1.4  | Push-off. Low: small steps under the body. High: the leg pushes far behind |
+| `motion.contact_time` | 0.8 to 1.25  | Contact time. 1 = usual for this speed |
+| `motion.bounce` | 0.5 to 1.4  | Bounce. 1 = usual rise of the body for this cadence |
+| `motion.overstride` | -0.05 to 0.12 m | Overstride. The foot lands further ahead of the body |
+| `motion.stance_knee` | 30 to 55 ° | Knee during stance. Largest flexion with the foot on the ground, about. More if the leg would be too short |
+| `motion.heel_kick` | 0.7 to 1.3  | Heel kick. Knee flexion of the swinging leg, 1 = usual for this speed |
+| `motion.knee_lift` | 0.7 to 1.4  | Knee lift. 1 = usual for this speed |
+| `motion.trunk_lean` | -3 to 20 ° | Trunk lean. Forwards, from vertical |
+| `motion.trunk_sway` | 0 to 8 ° | Trunk sway. The chest leans from side to side, each way |
+| `motion.trunk_rotation` | 0.3 to 2  | Shoulder rotation. 1 = usual |
+| `motion.pelvis_sway` | 0 to 0.05 m | Hip sway. The hips move from side to side, each way |
+| `motion.pelvic_drop` | 0 to 14 ° | Pelvic drop. On the side of the swinging leg |
+| `motion.pelvis_rotation` | 0 to 15 ° | Pelvis rotation. Each way |
+| `motion.step_width` | -0.06 to 0.18 m | Step width. Negative: the feet cross the middle line |
+| `motion.toe_out` | -8 to 25 ° | Toes outwards |
+| `motion.knee_in` | -0.02 to 0.05 m | Knees inwards. During stance |
+| `motion.arm_swing` | 0.2 to 1.8  | Arm swing. 1 = usual for this speed |
+| `motion.arms_across` | 0 to 2  | Arms across. 0 = hands straight ahead, 2 = they cross the middle of the body |
+| `motion.elbows_out` | 0 to 35 ° | Elbows out. Arm away from the trunk |
+| `motion.elbow_flexion` | 45 to 130 ° | Elbow flexion |
+| `motion.gaze` | -40 to 10 ° | Gaze. 0 = straight ahead, negative = down |
+| `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
+| `motion.cycle_variability` | 0 to 3  | Step to step variation. 1 = natural |
+| `motion.duration` | 2 to 30 s | Duration |
+| `motion.run_length` | 3 to 14 m | Length of the run. When the runner crosses the picture: laboratory, or a fixed camera outdoors |
+| `motion.foot_strike` | rearfoot, midfoot, forefoot | Foot strike |
+| **Camera** | | |
+| `camera.azimuth` | 10 to 170 ° | Viewpoint. 0 = from the front, 90 = from the side, 180 = from behind |
+| `camera.height` | 0.3 to 2.5 m | Camera height |
+| `camera.distance` | 2.4 to 6 m | Distance |
+| `camera.field_of_view` | 35 to 90 ° | Field of view. Phone: about 60 to 70 |
+| `camera.side` | left, right | Side filmed |
+| `camera.type` | tripod, handheld, car, roadside, drone | Camera |
+| `camera.fps` | 25, 30, 50, 60 | Frames per second |
+| **Look** | | |
+| `look.scene` | studio, lab, clinic, gym, home, workshop, road, track, path | Scenery |
+| `look.treadmill` | false, true | Treadmill in the laboratory |
+| `look.shoes` | white, black, red, blue, yellow, orange | Shoes |
+| `look.skin` | very_light, light, medium, dark, very_dark | Skin |
+| `look.hair` | bald, shaved, short, curly, bob, ponytail, bun, long | Hair |
+| `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
+| `look.outfit` | black, white, bright, long_sleeves | Outfit |
+| `look.fit` | tight, loose | Clothes |
 
 </details>
 <!-- /settings -->

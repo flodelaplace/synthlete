@@ -19,6 +19,7 @@ from cameras import between  # noqa: E402
 
 SKIN = {"very_light": (.80, .55, .44), "light": (.62, .38, .27), "medium": (.40, .22, .13), "dark": (.17, .085, .048), "very_dark": (.060, .030, .018)}
 HAIR = {"black": (.012, .009, .008), "brown": (.075, .036, .017), "blond": (.46, .29, .11), "red": (.30, .075, .018), "grey": (.33, .33, .34)}
+SHOES = {"white": ((.74, .74, .75), (.10, .10, .11)), "black": ((.03, .03, .035), (.55, .55, .56)), "red": ((.55, .035, .03), (.80, .80, .78)), "blue": ((.03, .12, .45), (.80, .80, .78)), "yellow": ((.62, .72, .04), (.05, .05, .06)), "orange": ((.75, .19, .03), (.05, .06, .20))}
 OUTFIT = {
     "black": {"jersey": (.018, .018, .022), "band": (.55, .56, .58), "shorts": (.012, .012, .015)},
     "white": {"jersey": (.80, .80, .82), "band": (.08, .13, .35), "shorts": (.015, .015, .02)},
@@ -128,6 +129,8 @@ class Athlete:
         self.skin = look.get("skin", "light")
         self.outfit = {"sleeve": .72, **OUTFIT[look.get("outfit", "black")]}
         self.baggy = look.get("fit", "tight") == "loose"
+        self.shoe_colour = look.get("shoes", "white")
+        self.xray = xray
         self.style, self.hair = look.get("hair", "short"), HAIR[look.get("hair_colour", "brown")]
         self.regions()
         self.object = mesh_object("body", self.dress(z["vertices"][0].astype(float)), self.faces.tolist(), self.xray_material() if xray else self.material())
@@ -136,7 +139,7 @@ class Athlete:
         self.object.data.attributes.new("rest", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", self.rest.astype(np.float32).ravel())
         self.attached = []
         if not xray:
-            self.shoes()
+            self.trainers(z["toes"]) if "toes" in z else self.shoes()
             self.hairdo(look.get("helmet", True), z["vertices"][0].astype(float))
             if look.get("helmet", True):
                 self.helmet(look)
@@ -185,7 +188,8 @@ class Athlete:
         self.count = np.maximum(np.bincount(self.a, minlength=len(p)), 1)[:, None]
         f["trunk"] = self.relax(f["trunk"][:, None], None, 6)[:, 0]
         if self.baggy:                                         # under loose clothes the body keeps its shape
-            lift[(f["shorts"] > 0) | (f["jersey"] > 0)] = 0.
+            covered = np.maximum(f["shorts"], f["jersey"])     # and a little less of it, so that no skin shows through
+            lift[covered > 0] = -.009 * np.clip(covered[covered > 0] / .06, 0, 1) * (not self.xray)
         self.lift, self.loose = self.relax(lift[:, None], None, 2)[:, 0], (f["jersey"] > .05) & (not self.baggy)
 
     def relax(self, x, where, times):
@@ -472,10 +476,81 @@ class Athlete:
             parts.append(tube([[s * half, eye[1] + .04, c[2] + .02], [s * (half - .004), eye[1] - .04, c[2] + .015], [s * .035, chin[1] + .012, chin[2] - .02], chin], .0035, strap, smooth=True))
         self.attached.append((who, parts))
 
+    def trainers(self, _):
+        """Running shoes: a thick sole that curves up at both ends, a knitted upper, laces."""
+        p, self.bending = self.rest, []
+        main, second = SHOES[self.shoe_colour]
+        upper, sole, trim = material("shoe", main, .75), material("sole", (.78, .78, .76), .6), material("trim", second, .5)
+        rubber = material("rubber", (.04, .04, .045), .8)
+        for s, side in (("l", p[:, 0] > 0), ("r", p[:, 0] < 0)):
+            ankle, ball = self.j[f"{s}_talocrural"], self.j[f"{s}_ball"]
+            who = np.where(side & ~self.arm & (p[:, 1] < ankle[1] + .012))[0]
+            q = p[who]
+            floor, z = q[:, 1].min(), ankle[2]
+            under = q[q[:, 1] < floor + .035]
+            c, (z0, z1) = under.mean(0), (q[:, 2].min(), q[:, 2].max())
+            def outline(wide, long, y):
+                u = np.stack([c[0] + (under[:, 0] - c[0]) * wide, np.full(len(under), y), c[2] + (under[:, 2] - c[2]) * long], 1)
+                t = np.clip((u[:, 2] - (z1 - .075)) / .085, 0, 1), np.clip((z0 + .035 - u[:, 2]) / .05, 0, 1)
+                return u + np.stack([0 * t[0], .016 * t[0] ** 2 + .008 * t[1] ** 2, 0 * t[0]], 1)
+            slices = lambda u, n=6: [u[(u[:, 2] >= a - .012) & (u[:, 2] <= b + .012)] for a, b in zip(np.linspace(u[:, 2].min(), u[:, 2].max(), n + 1)[:-1], np.linspace(u[:, 2].min(), u[:, 2].max(), n + 1)[1:])]
+            foam = np.concatenate([outline(1.10, 1.035, floor + .010), outline(1.13, 1.045, floor - .006), outline(1.10, 1.03, floor - .021)])
+            tread = np.concatenate([outline(1.09, 1.02, floor - .020), outline(1.07, 1.01, floor - .025)])
+            parts = [shell([g for g in (q[q[:, 2] > z + .035], q[q[:, 2] < z + .055], q[(q[:, 2] > z - .01) & (q[:, 2] < z + .11)]) if len(g) > 3], upper, .0035, .004, 10, "shoe"),
+                     shell(slices(foam), sole, .0035, 0., 5, "sole"), shell(slices(tread), rubber, .003, 0., 2, "tread")]
+            bpy.context.view_layer.update()
+            view = bpy.context.evaluated_depsgraph_get()
+            knit = parts[0].evaluated_get(view).data            # the finished upper: laces and stripes lie on it
+            skin = np.empty(len(knit.vertices) * 3, np.float32)
+            knit.vertices.foreach_get("co", skin)
+            skin = skin.reshape(-1, 3).astype(float) @ B
+            for k, d in enumerate(np.linspace(.058, .112, 6)):  # laces
+                near = skin[np.abs(skin[:, 2] - z - d) < .004]
+                near = near[near[:, 1] > near[:, 1].max() - .022]
+                x0 = near[near[:, 1].argmax(), 0]
+                line = []
+                for dx in np.linspace(-.021, .021, 7):
+                    here = near[np.abs(near[:, 0] - x0 - dx) < .006]
+                    if len(here):
+                        line.append([x0 + dx, here[:, 1].max() + .0008, z + d + dx * (.20 if k % 2 else -.20)])
+                if len(line) > 2:
+                    parts.append(tube(line, .0023, sole))
+            for outer in (1, -1):                               # two slanted stripes on each side
+                for shift in (0., .022):
+                    line = []
+                    for t in np.linspace(0, 1, 6):
+                        y, zz = floor + .010 + .042 * t, z + .072 - shift - .030 * t
+                        near = skin[(np.abs(skin[:, 1] - y) < .005) & (np.abs(skin[:, 2] - zz) < .005) & ((skin[:, 0] - c[0]) * outer > 0)]
+                        if len(near):
+                            line.append([near[:, 0].max() if outer > 0 else near[:, 0].min(), y, zz])
+                    if len(line) > 2:
+                        parts.append(tube(line, .0034, trim))
+            bpy.context.view_layer.update()
+            solid = []
+            view = bpy.context.evaluated_depsgraph_get()
+            for o in parts:
+                me = bpy.data.meshes.new_from_object(o.evaluated_get(view), depsgraph=view)
+                new = bpy.data.objects.new(o.name, me)
+                bpy.context.scene.collection.objects.link(new)
+                bpy.data.objects.remove(o)
+                me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
+                xyz = np.empty(len(me.vertices) * 3, np.float32)
+                me.vertices.foreach_get("co", xyz)
+                points = xyz.reshape(-1, 3).astype(float) @ B
+                w = np.clip((points[:, 2] - ball[2] + .012) / .040, 0, 1)[:, None]
+                solid.append((new, points, w * w * (3 - 2 * w)))
+            low = q[:, 1] < ankle[1] - .02
+            self.bending.append({"back": who[low & (q[:, 2] < ball[2] - .015)], "front": who[low & (q[:, 2] > ball[2] + .015)], "parts": solid})
+
     def frame(self, x):
         me = self.object.data
         me.vertices.foreach_set("co", to_blender(self.dress(x)).astype(np.float32).ravel())
         me.update()
+        for soft in getattr(self, "bending", []):              # running shoes bend under the toes
+            (r0, p0), (r1, p1) = (rigid(self.rest[w], x[w]) for w in (soft["back"], soft["front"]))
+            for o, points, w in soft["parts"]:
+                o.data.vertices.foreach_set("co", to_blender((points @ np.asarray(r0).T + p0) * (1 - w) + (points @ np.asarray(r1).T + p1) * w).astype(np.float32).ravel())
+                o.data.update()
         for who, parts in self.attached:
             m = pose(*rigid(self.rest[who], x[who]))
             for o in parts:
@@ -706,22 +781,23 @@ def tiled(name, one, two, joint, width, height, gap, rough=.8, flat=False):
 class Scenery:
     LOOP = 96.
 
-    def __init__(self, scene, rng):
-        self.moving = []
+    def __init__(self, scene, rng, half_x=5., half_z=6.):
+        self.moving, self.belt = [], []
+        outside = scene in ("road", "track", "path")
         sc = bpy.context.scene
         world = bpy.data.worlds.new("world")
         sc.world, world.use_nodes = world, True
         back = world.node_tree.nodes["Background"]
-        if scene == "road":
+        if outside:
             sky = world.node_tree.nodes.new("ShaderNodeTexSky")
             sky.sun_elevation, sky.sun_rotation = math.radians(rng.uniform(25, 60)), rng.uniform(0, 6.28)
             sky.sun_intensity = .35
             world.node_tree.links.new(sky.outputs[0], back.inputs["Color"])
-            back.inputs["Strength"].default_value = .16
+            back.inputs["Strength"].default_value = .23 if scene == "path" else .16         # more sky under the trees
         else:
             back.inputs["Color"].default_value, back.inputs["Strength"].default_value = (.80, .87, 1., 1), .55
-        if scene == "road":
-            self.road(rng)
+        if outside:
+            getattr(self, scene)(rng)
             return
         tone = [(.60, .62, .65), (.50, .56, .62), (.64, .60, .55), (.30, .32, .35)][rng.integers(4)]
         if scene == "studio":                               # floor that curves up into the wall, on both sides
@@ -735,7 +811,7 @@ class Scenery:
             for zz in (-5.2, 5.2):
                 box((0, 1.5, zz), (14, 9, .1), material("wall", tone, .9))
         elif scene == "lab":
-            self.lab(rng)
+            self.lab(rng, half_x, half_z)
         else:
             self.room(scene, rng)
         for x, zz, power in ((-1.8, 1.8, 95), (1.9, 1.5, 80), (0, -2.0, 55)):
@@ -745,30 +821,31 @@ class Scenery:
             o.location = to_blender([x, 2.95 if scene in ("clinic", "home") else 3.1, zz])
             sc.collection.objects.link(o)
 
-    def lab(self, rng):
-        """Motion laboratory, 10 m by 12 m: a rubber lane with two force plates, and infrared cameras under the ceiling."""
+    def lab(self, rng, wide=5., long=6.):
+        """Motion laboratory, 10 m by 12 m or more: a rubber lane with two force plates, and infrared cameras under the ceiling."""
         black, steel, white = material("black", (.02, .02, .022), .6), material("steel", (.42, .43, .45), .4, .8), material("white", (.80, .80, .79), .8)
         lane = [(.03, .07, .16), (.035, .036, .04), (.20, .05, .035), (.03, .10, .07)][rng.integers(4)]
-        box((0, -.05, 0), (10, .1, 12), textured("floor", 1., 60., (.42, .43, .44), (.50, .51, .52), .45))
-        box((0, .002, 0), (1.9, .008, 11.8), textured("lane", 1., 120., tuple(c * .8 for c in lane), tuple(c * 1.25 for c in lane), .85))
+        box((0, -.05, 0), (2 * wide, .1, 2 * long), textured("floor", 1., 60., (.42, .43, .44), (.50, .51, .52), .45))
+        box((0, .002, 0), (1.9, .008, 2 * long - .2), textured("lane", 1., 120., tuple(c * .8 for c in lane), tuple(c * 1.25 for c in lane), .85))
         for x in (-.90, .90):
-            box((x, .0035, 0), (.05, .008, 11.8), white)
+            box((x, .0035, 0), (.05, .008, 2 * long - .2), white)
         for x, z in ((-.22, .25), (.22, -.40)):
             box((x, .004, z), (.40, .008, .60), steel, "plate", .002)
         low = material("panel", tuple(np.array(lane) * .7 + .10), .8)
-        for x in (-5, 5):
-            box((x, 1.7, 0), (.1, 3.5, 12), white)
-            box((x * .989, .5, 0), (.02, 1., 12), low)
-            tube([[x * .93, 2.95, -5.6], [x * .93, 2.95, 5.6]], .03, black)
-        for z in (-6, 6):
-            box((0, 1.7, z), (10, 3.5, .1), white)
-            box((0, .5, z * .991), (10, 1., .02), low)
-            tube([[-4.6, 2.95, z * .94], [4.6, 2.95, z * .94]], .03, black)
-        box((0, 3.45, 0), (10, .1, 12), white)
+        rail_x, rail_z = wide - .4, long - .4
+        for x in (-wide, wide):
+            box((x, 1.7, 0), (.1, 3.5, 2 * long), white)
+            box((x * (1 - .055 / wide), .5, 0), (.02, 1., 2 * long), low)
+            tube([[np.sign(x) * rail_x, 2.95, -rail_z], [np.sign(x) * rail_x, 2.95, rail_z]], .03, black)
+        for z in (-long, long):
+            box((0, 1.7, z), (2 * wide, 3.5, .1), white)
+            box((0, .5, z * (1 - .055 / long)), (2 * wide, 1., .02), low)
+            tube([[-rail_x, 2.95, np.sign(z) * rail_z], [rail_x, 2.95, np.sign(z) * rail_z]], .03, black)
+        box((0, 3.45, 0), (2 * wide, .1, 2 * long), white)
         glow = material("infrared", (.3, .02, .02), .3)
         glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1., .06, .03, 1)
         glow.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.2
-        for x, z in ((-4.6, -4), (-4.6, 0), (-4.6, 4), (4.6, -4), (4.6, 0), (4.6, 4), (-2, -5.6), (2, -5.6), (-2, 5.6), (2, 5.6)):
+        for x, z in ((-rail_x, -4), (-rail_x, 0), (-rail_x, 4), (rail_x, -4), (rail_x, 0), (rail_x, 4), (-2, -rail_z), (2, -rail_z), (-2, rail_z), (2, rail_z)):
             at = np.array([x, 2.78, z])
             aim = np.array([0, .9, 0]) - at
             aim /= np.linalg.norm(aim)
@@ -917,23 +994,147 @@ class Scenery:
                 box((back + .55 * k - .5, .20, -4.15), (.48, .40, .42), material("crate", tuple(np.array((.42, .28, .16)) * rng.uniform(.7, 1.1)), .85), "crate", .004)
             poster(-bench / 2.75 * 3.3, rng.uniform(-.5, 1.2), .9, 1.2)
 
+    def add(self, o, z):
+        o["z"] = float(z)
+        self.moving.append((o, o.location.y, float(z)))
+        return o
+
+    def strips(self, bands, tile=6.):
+        """Bands of ground along the way: (from x, to x, top, material)."""
+        for k in range(int(self.LOOP / tile)):
+            z = k * tile - self.LOOP / 2 + tile / 2
+            for a, b, top, mat in bands:
+                self.add(box(((a + b) / 2, top - .05, z), (b - a, .10, tile), mat), z)
+
+    def copy(self, source, at, scale, turn, z):
+        o = bpy.data.objects.new(source.name, source.data)
+        bpy.context.scene.collection.objects.link(o)
+        o.location, o.scale, o.rotation_euler = to_blender(at), (scale, scale, scale), (0, 0, turn)
+        return self.add(o, z)
+
+    def grass(self):
+        return textured("grass", 1., 14., (.030, .065, .014), (.17, .22, .07), .95)
+
+    def track(self, rng):
+        """Athletics track: eight lanes of 1.22 m, the grass of the infield on the left, steps for the public on the right."""
+        loop, lane = self.LOOP, 1.22
+        red = [(.30, .055, .030), (.33, .07, .035), (.05, .11, .30)][rng.choice(3, p=[.45, .35, .2])]
+        tartan = textured("tartan", 1., 160., tuple(c * .72 for c in red), tuple(c * 1.2 for c in red), .9)
+        inner = lane * (1.5 if rng.integers(2) else 2.5)      # second or third lane
+        outer = inner - 8 * lane
+        concrete, white = textured("concrete", 1., 20., (.26, .26, .25), (.36, .355, .34), .9), material("line", (.80, .80, .78), .7)
+        mown = [textured("mown", 1., 30., a, b, .95) for a, b in (((.035, .10, .018), (.075, .17, .04)), ((.05, .13, .025), (.10, .21, .055)))]
+        self.strips([(outer, inner, 0., tartan), (outer - 2.2, outer, -.005, concrete), (-60, outer - 2.2, -.02, self.grass())])
+        for k in range(int(loop / 6)):                        # mown in bands
+            z = k * 6 - loop / 2 + 3
+            self.add(box((inner + 20, -.06, z), (40, .10, 6.), mown[k % 2]), z)
+            for i in range(9):
+                self.add(box((inner - i * lane, .003, z), (.05, .006, 6.), white), z)
+            self.add(box((inner + .03, .022, z), (.05, .05, 6.), white), z)
+        steel, seat = material("rail", (.55, .56, .58), .4, .8), [material("seat", c, .6) for c in ((.05, .13, .35), (.55, .55, .54))]
+        for k in range(int(loop / 3)):                        # fence
+            z = k * 3 - loop / 2 + 1.5
+            self.add(tube([[outer - 1.9, 0, z], [outer - 1.9, 1.05, z]], .025, steel), z)
+            for y in (.55, 1.05):
+                self.add(tube([[outer - 1.9, y, z - 1.5], [outer - 1.9, y, z + 1.5]], .02, steel), z)
+        for k in range(0, int(loop / 24)):                    # steps for the public
+            z = k * 24 - loop / 2 + 12 + rng.uniform(-2, 2)
+            for step in range(6):
+                x = outer - 4.2 - .8 * step
+                self.add(box((x, .20 + .2 * step, z), (.8, .40 + .4 * step, 15.), concrete), z)
+                self.add(box((x - .1, .45 + .4 * step, z), (.36, .06, 14.6), seat[step % 2]), z)
+        for k in range(4):                                    # floodlights
+            for x in (inner + 38, outer - 11):
+                z = k * 24 - loop / 2 + 24
+                self.add(tube([[x, 0, z], [x, 14, z]], [.16, .09], steel), z)
+                self.add(box((x, 14.2, z), (.4, 1.3, 2.6), steel), z)
+        self.trees(rng, [(-1, -outer + 13, 40, 44), (1, inner + 41, 56, 40)])
+
+    def path(self, rng):
+        """A trail: earth and gravel with uneven edges, tufts of grass, stones and trees close by."""
+        loop, two_pi = self.LOOP, 2 * np.pi
+        earth = [((.10, .065, .038), (.26, .185, .12)), ((.20, .18, .15), (.42, .39, .33)), ((.16, .10, .055), (.34, .23, .13))][rng.integers(3)]
+        dirt, grass = textured("earth", 1., 22., *earth, .95), self.grass()
+        waves = {s: [(a, rng.integers(3, 40), rng.uniform(0, 6.28)) for a in (.10, .08, .06, .05, .04)] for s in (-1, 1)}
+        edge = lambda s, z: s * (1.05 + sum(a * np.sin(two_pi * m * z / loop + f) for a, m, f in waves[s]))
+        self.strips([(-60, 60, -.012, grass)])
+        for k in range(int(loop / 6)):
+            z = np.linspace(k * 6 - loop / 2, k * 6 - loop / 2 + 6, 41)
+            x = np.stack([edge(-1, z), .55 * edge(-1, z), 0 * z, .55 * edge(1, z), edge(1, z)], 1)
+            y = np.tile([-.014, 0., 0., 0., -.014], (len(z), 1))
+            rows = np.stack([x, y, np.repeat(z[:, None], 5, 1)], -1).reshape(-1, 3)
+            quads = [(5 * i + j, 5 * i + j + 1, 5 * i + j + 6, 5 * i + j + 5) for i in range(len(z) - 1) for j in range(4)]
+            self.add(mesh_object("trail", rows, quads, dirt), k * 6 - loop / 2 + 3)
+        tufts, stones = [], []
+        for q in range(5):                                    # a tuft is a bunch of bent blades
+            n = 70
+            root, a, tall = rng.normal(0, .10, (n, 2)), rng.uniform(0, two_pi, n), rng.uniform(.07, .24, n)
+            out, wide = np.stack([np.cos(a), np.sin(a)], 1), .0035
+            points = []
+            for t, w in ((0, 1.), (.5, .8), (1., .05)):
+                m = root + out * (.38 * tall * t ** 2)[:, None]
+                for s in (-1, 1):
+                    points.append(np.stack([m[:, 0] - s * out[:, 1] * wide * w, tall * t * (1 - .15 * t), m[:, 1] + s * out[:, 0] * wide * w], 1))
+            v = np.stack(points, 1).reshape(-1, 3)
+            quads = [(6 * i + 2 * j, 6 * i + 2 * j + 1, 6 * i + 2 * j + 3, 6 * i + 2 * j + 2) for i in range(n) for j in range(2)]
+            o = mesh_object("tuft", v, quads, material("blade", [(.07, .14, .025), (.12, .19, .04), (.20, .20, .06), (.05, .11, .02), (.15, .17, .05)][q], .8), False)
+            o.hide_render = True
+            tufts.append(o)
+        for q in range(4):
+            u = rng.normal(size=(26, 3))
+            o = shell([u / np.linalg.norm(u, axis=1, keepdims=True) * rng.uniform(.75, 1.1, (26, 1)) * [.05, .03, .045]], material("stone", tuple(np.array((.30, .28, .25)) * rng.uniform(.6, 1.2)), .9), .008, 0., 2, "stone")
+            o.hide_render = True
+            stones.append(o)
+        for s in (-1, 1):
+            for z in rng.uniform(-loop / 2, loop / 2, 420):
+                x = edge(s, z) + s * abs(rng.normal(0, 1.)) * 1.3
+                self.copy(tufts[rng.integers(5)], [x, -.015, z], rng.uniform(.6, 1.5), rng.uniform(0, 6.28), z)
+            for z in rng.uniform(-loop / 2, loop / 2, 70):
+                x = edge(s, z) * rng.uniform(.86, 1.25)
+                self.copy(stones[rng.integers(4)], [x, 0, z], rng.uniform(.25, 1.1), rng.uniform(0, 6.28), z)
+        self.trees(rng, [(s, a, b, n) for s in (-1, 1) for a, b, n in ((6.2, 10, 18), (11, 30, 46))])
+
+    def treadmill(self, rng, deck):
+        """The belt is `deck` metres above the floor. Its marks go by at the running speed."""
+        black, grey, steel = material("frame", (.03, .03, .033), .45), material("cover", (.20, .21, .22), .4), material("steel", (.5, .5, .52), .35, .9)
+        belt, mark = textured("belt", 1., 260., (.012, .012, .013), (.040, .040, .042), .85), material("mark", (.62, .62, .60), .7)
+        self.reach = (-.98, .80)                               # both ends of the belt
+        middle, long = np.mean(self.reach), self.reach[1] - self.reach[0]
+        box((0, deck - .055, middle), (.54, .10, long), belt, "belt", .02)
+        for x in (-.335, .335):
+            box((x, deck - .045, middle), (.13, .115, long + .10), grey, "side", .012)
+            box((x, deck * .3, middle), (.05, deck * .6, long * .9), black)
+            tube([[x, deck, .62], [x * 1.02, deck + .60, .74], [x * 1.02, deck + 1.02, .84]], .026, steel, smooth=True)
+            tube([[x * 1.02, deck + .93, .84], [x * 1.02, deck + .90, .62], [x * 1.02, deck + .86, .44]], .017, black, smooth=True)
+        box((0, deck + .02, self.reach[1] + .13), (.74, .19, .32), grey, "motor", .05)
+        box((0, deck + 1.06, .87), (.72, .19, .05), black, "console", .02)
+        lit = material("screen", (.02, .05, .08), .2)
+        lit.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (.15, .5, .8, 1)
+        lit.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = .8
+        box((0, deck + 1.07, .842), (.30, .12, .006), lit)
+        turn = 2 * long + .30                                  # length of the belt all the way round
+        for z, w, x in ((0., .012, 0.), (turn * .5, .05, .17), (turn * .5 + .08, .05, .17)):
+            self.belt.append((box((x, deck - .004, 0), (.50 if x == 0 else .12, .010, w), mark), z, turn, w))
+
     def road(self, rng):
         loop = self.LOOP
-        tar, grass = textured("asphalt", 1., 70., (.055, .055, .058), (.12, .12, .122), .85), textured("grass", 1., 14., (.030, .065, .014), (.17, .22, .07), .95)
-        tile = 6.
-        add = lambda o: self.moving.append((o, o.location.y, o["z"]))
-        for k in range(int(loop / tile)):
-            z = k * tile - loop / 2 + tile / 2
-            for centre, size, mat in (((0, -.05, z), (7.6, .10, tile), tar), ((19, -.04, z), (30.4, .10, tile), grass), ((-19, -.04, z), (30.4, .10, tile), grass)):
-                o = box(centre, size, mat)
-                o["z"] = z
-                add(o)
+        tar, grass = textured("asphalt", 1., 70., (.055, .055, .058), (.12, .12, .122), .85), self.grass()
+        self.strips([(-3.8, 3.8, 0., tar), (3.8, 34.2, .01, grass), (-34.2, -3.8, .01, grass)])
         white = material("line", (.80, .80, .78), .7)
         for k in range(int(loop / 8)):
             for x, length in ((-1.75, 3.), (3.4, 8.), (-3.5, 8.)):
-                o = box((x, .003, k * 8 - loop / 2 + 4), (.11, .006, length), white)
-                o["z"] = k * 8 - loop / 2 + 4
-                add(o)
+                z = k * 8 - loop / 2 + 4
+                self.add(box((x, .003, z), (.11, .006, length), white), z)
+        self.trees(rng, [(s, a, b, n) for s in (-1, 1) for a, b, n in ((5.6, 9., 20), (11, 28, 34))])
+        steel = material("rail", (.55, .56, .58), .4, .8)
+        for k in range(int(loop / 4)):
+            z = k * 4 - loop / 2 + 2
+            for part in (box((-4.3, .62, z), (.05, .30, 4.), steel), box((-4.4, .3, z), (.10, .65, .12), steel)):
+                self.add(part, z)
+
+    def trees(self, rng, bands):
+        """Trees along the way: (side, nearest, furthest, how many)."""
+        loop = self.LOOP
         bark = material("bark", (.09, .06, .04), .95)
         trees = []
         for q in range(4):                                  # a tree is a cloud of leaves
@@ -948,29 +1149,20 @@ class Scenery:
             tree = mesh_object("tree", corners, np.arange(len(corners)).reshape(-1, 4), leaf, False)
             tree.hide_render = True
             trees.append(tree)
-        for side in (-1, 1):
-            for near, far, count in ((5.6, 9., 20), (11, 28, 34)):
-                for z in np.linspace(-loop / 2, loop / 2, count, endpoint=False) + rng.uniform(-1.2, 1.2, count):
-                    e, x = rng.uniform(.8, 1.35), side * rng.uniform(near, far)
-                    o = bpy.data.objects.new("tree", trees[rng.integers(4)].data)
-                    bpy.context.scene.collection.objects.link(o)
-                    o.location, o.scale, o.rotation_euler = to_blender([x, 0, z]), (e, e, e), (0, 0, rng.uniform(0, 6.28))
-                    o["z"] = float(z)
-                    add(o)
-                    o = tube([[x, 0, z], [x + .05, 3.2 * e, z]], [.14 * e, .07 * e], bark)
-                    o["z"] = float(z)
-                    add(o)
-        steel = material("rail", (.55, .56, .58), .4, .8)
-        for k in range(int(loop / 4)):
-            z = k * 4 - loop / 2 + 2
-            for part in (box((-4.3, .62, z), (.05, .30, 4.), steel), box((-4.4, .3, z), (.10, .65, .12), steel)):
-                part["z"] = z
-                add(part)
+        for side, near, far, count in bands:
+            for z in np.linspace(-loop / 2, loop / 2, count, endpoint=False) + rng.uniform(-1.2, 1.2, count):
+                e, x = rng.uniform(.8, 1.35), side * rng.uniform(near, far)
+                self.copy(trees[rng.integers(4)], [x, 0, z], e, rng.uniform(0, 6.28), z)
+                self.add(tube([[x, -.1, z], [x + .05, 3.2 * e, z]], [.14 * e, .07 * e], bark), z)
 
     def frame(self, travelled):
         for o, y0, z in self.moving:
             now = (z - travelled + self.LOOP / 2) % self.LOOP - self.LOOP / 2
             o.location.y = y0 - (now - z)
+        for o, z, turn, wide in self.belt:
+            now = self.reach[1] - (travelled - z) % turn
+            o.location.y = -now
+            o.hide_render = not self.reach[0] + wide < now < self.reach[1] - wide
 
     def clear_view(self, camera_x):
         """Hide the wall the camera stands behind."""
@@ -1017,7 +1209,11 @@ def main(folder, xray=False, frames=None):
     sc.render.image_settings.file_format, sc.render.image_settings.quality = "JPEG", 95
     rng = np.random.default_rng([clip["seed"], 7])
     scene = look.get("scene", "studio")
-    scenery = Scenery(scene, rng)
+    seats = [c["position"] for c in clip.get("cameras", [])] or clip["camera_path"]["position"]
+    far = np.abs(np.array(seats)).max(0)
+    scenery = Scenery(scene, rng, max(5., far[0] + .7), max(6., far[2] + .7, clip.get("run_end", 0.) + 2.))
+    if clip.get("treadmill"):
+        scenery.treadmill(rng, clip["deck"])
     athlete = Athlete(z, look, xray)
     bones = Bones(folder) if xray else None
     clothes = Clothes(z, look) if not xray else None
@@ -1028,7 +1224,7 @@ def main(folder, xray=False, frames=None):
     sc.collection.objects.link(eye)
     sc.camera = eye
     out = folder / ("xray" if xray else "frames")
-    speed = clip.get("speed", 0.) if scene == "road" else 0.
+    speed = clip.get("speed", 0.)
     several = clip.get("cameras", [])
     if xray:
         several = [c for c in several if c["name"] == clip["reference"]]
@@ -1048,7 +1244,7 @@ def main(folder, xray=False, frames=None):
     for i in frames if frames is not None else range(clip["pictures"]):
         for delay, together in groups.items():
             at = i + delay * clip["fps"]                       # picture number on the common clock, not always whole
-            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch")}
+            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch") if k in z}
             athlete.frame(now["vertices"].astype(float))
             travelled = speed * at / clip["fps"]
             if clothes:

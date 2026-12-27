@@ -67,6 +67,9 @@ def test_server(tmp_path):
     clip.mkdir()
     (clip / "angles.mot").write_text("0123456789")
     assert ask("/")[0] == 200 and json.loads(ask("/api/settings")[1])["config"]["sport"] == "cycling"
+    running = json.loads(ask("/api/settings?sport=running")[1])
+    keys = {(g["group"], r["key"]) for g in running["groups"] for r in g["rows"]}
+    assert ("motion", "push_off") in keys and ("look", "helmet") not in keys and ask("/api/settings?sport=chess")[0] == 404
     assert ask("/clips/a_1/angles.mot") == (200, b"0123456789")
     assert ask("/clips/../secret")[0] == 404 and ask("/clips/a_1/other")[0] == 404
     assert ask("/", host="example.com")[0] == 403                                  # another site must not reach it

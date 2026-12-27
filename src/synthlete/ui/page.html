@@ -57,6 +57,7 @@ progress{flex:1;min-width:140px;height:8px;accent-color:var(--accent)}
 <body>
 <header>
   <h1>Synthlete</h1>
+  <div class="row chips" id="sports" role="group" aria-label="Sport"></div>
   <div class="row"><label>Athlete number <input type="number" id="seed" value="1" min="0" step="1"></label><button id="draw">Draw another</button></div>
   <div class="row push">
     <label>Athletes <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label><small id="total"></small>
@@ -199,7 +200,7 @@ function camerasBox(single) {
     even.onclick = () => { evenly(list.length); draw(); changed(); };
     late.onclick = () => { list.forEach((c, i) => c.delay = i ? +(Math.random() * .3).toFixed(3) : 0); draw(); changed(); };
     sync.onclick = () => { list.forEach(c => c.delay = 0); draw(); changed(); };
-    box.replaceChildren(pick, plan, make("div", {className: "chips"}, add, even, late, sync), rows, make("small", {textContent: "Drag a camera to move it. The athlete rides towards the bottom of the plan. Calibration files for Pose2Sim, EasyMocap and Qualisys come with the videos."}));
+    box.replaceChildren(pick, plan, make("div", {className: "chips"}, add, even, late, sync), rows, make("small", {textContent: "Drag a camera to move it. The athlete faces the bottom of the plan. Calibration files for Pose2Sim, EasyMocap and Qualisys come with the videos."}));
   };
   draw();
   return box;
@@ -217,11 +218,13 @@ const solid = gl && program("in vec3 p;uniform mat4 m;out vec3 w;void main(){w=p
 const wire = gl && program("in vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}", "uniform vec3 k;out vec4 c;void main(){c=vec4(k,1.);}");
 const ringOf = (y, z, r) => { const o = []; for (let i = 0; i < 48; i++) for (const a of [i, i + 1]) o.push(0, y + r * Math.cos(a / 48 * 6.2832), z + r * Math.sin(a / 48 * 6.2832)); return o; };
 function bikeLines(h, i) {
-  const b = h.bottom_bracket, s = h.saddle, g = [0, (h.hands[0][1] + h.hands[1][1]) / 2, (h.hands[0][2] + h.hands[1][2]) / 2 - .08], a = h.crank_angle[i] * Math.PI / 180, l = [];
-  const line = (...p) => { for (let k = 0; k + 1 < p.length; k++) l.push(...p[k], ...p[k + 1]); };
+  const l = [], line = (...p) => { for (let k = 0; k + 1 < p.length; k++) l.push(...p[k], ...p[k + 1]); };
+  if (h.sport === "cycling") {
+  const b = h.bottom_bracket, s = h.saddle, g = [0, (h.hands[0][1] + h.hands[1][1]) / 2, (h.hands[0][2] + h.hands[1][2]) / 2 - .08], a = h.crank_angle[i] * Math.PI / 180;
   l.push(...ringOf(.336, -.41, .336), ...ringOf(.336, .6, .336));
   line([0, b, 0], [0, s[1] - .1, s[2]], [0, .336, -.41], [0, b, 0], [0, .72, g[2] - .12], [0, s[1] - .3, s[2] + .06]); line([0, .336, .6], [0, .72, g[2] - .12], g); line([-.2, g[1], g[2]], [.2, g[1], g[2]]);
   for (const [x, t] of [[-.125, a], [.125, a + Math.PI]]) line([0, b, 0], [x * .6, b + h.crank * Math.cos(t), h.crank * Math.sin(t)], [x, b + h.crank * Math.cos(t), h.crank * Math.sin(t)]);
+  }
   for (let k = -3; k <= 3; k++) { line([k * .4, 0, -1.2], [k * .4, 0, 1.2]); line([-1.2, 0, k * .4], [1.2, 0, k * .4]); }
   for (const c of config.cameras ?? []) {                      // where the cameras stand
     const t = c.azimuth * Math.PI / 180, x = c.distance * Math.sin(t), z = c.distance * Math.cos(t) + .08, u = [Math.cos(t) * .12, -Math.sin(t) * .12], q = [x - Math.sin(t) * .22, z - Math.cos(t) * .22];
@@ -242,10 +245,11 @@ async function preview() {
     const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
     const lineVao = gl.createVertexArray(), lineBuffer = gl.createBuffer();
     if (scene) { [scene.index, scene.buffer, scene.lineBuffer].forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(scene.vao); gl.deleteVertexArray(scene.lineVao); }
-    scene = {h, vao, index, buffer, lineVao, lineBuffer, turn: 60 / h.settings.motion.cadence * 1000};
+    scene = {h, vao, index, buffer, lineVao, lineBuffer, turn: h.turn * 1000};
     const c = h.checks, f = h.settings;
-    $("facts").replaceChildren(...[`${c.height.toFixed(2)} m, BMI ${c.bmi.toFixed(0)}`, `Knee ${c.knee_flexion_min.toFixed(0)}° to ${c.knee_flexion_max.toFixed(0)}°`, `Trunk ${c.trunk_angle.toFixed(0)}°, elbow ${c.elbow_flexion.toFixed(0)}°`, `${f.motion.cadence.toFixed(0)} rpm, saddle ${(c.saddle_height * 100).toFixed(0)} cm (hips)`,
-      `${nice(f.look.scene)}, ${nice(f.look.outfit)}, hair ${nice(f.look.hair)}`].map(t => make("span", {textContent: t})), ...(c.valid ? [] : [make("strong", {textContent: "This body cannot hold these settings: feet or hands leave the bike"})]));
+    const how = h.sport === "running" ? [`${c.speed.toFixed(1)} m/s (${(c.speed * 3.6).toFixed(0)} km/h), ${c.cadence.toFixed(0)} steps/min`, `Step of ${(c.speed * 60 / c.cadence).toFixed(2)} m, contact ${(c.contact_time * 1000).toFixed(0)} ms`, `Knee: ${c.stance_knee_l.toFixed(0)}° in stance, ${c.swing_knee_l.toFixed(0)}° in swing`, `Lands on the ${f.motion.foot_strike}`] : [`Knee ${c.knee_flexion_min.toFixed(0)}° to ${c.knee_flexion_max.toFixed(0)}°`, `Trunk ${c.trunk_angle.toFixed(0)}°, elbow ${c.elbow_flexion.toFixed(0)}°`, `${f.motion.cadence.toFixed(0)} rpm, saddle ${(c.saddle_height * 100).toFixed(0)} cm (hips)`];
+    $("facts").replaceChildren(...[`${c.height.toFixed(2)} m, BMI ${c.bmi.toFixed(0)}`, ...how,
+      `${nice(f.look.scene)}, ${nice(f.look.outfit)}, hair ${nice(f.look.hair)}`].map(t => make("span", {textContent: t})), ...(c.valid ? [] : [make("strong", {textContent: h.sport === "running" ? "This body cannot quite run like this" : "This body cannot hold these settings: feet or hands leave the bike"})]));
   } catch (e) { fail(e); }
   busy = false; $("note").textContent = "Drag to turn, wheel to zoom";
   if (again) { again = false; preview(); }
@@ -272,7 +276,7 @@ canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = nul
 canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(1.4, Math.min(7, zoom * Math.exp(e.deltaY * .001))); }, {passive: false});
 
 // ---- clips
-const words = {"views.mp4": "All the cameras", "calibration.zip": "Calibration", "videos.zip": "Videos", "video.mp4": "Video", "review.mp4": "Review video", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
+const words = {"views.mp4": "All the cameras", "calibration.zip": "Calibration", "videos.zip": "Videos", "video.mp4": "Video", "review.mp4": "Review video", "events.csv": "Foot contacts", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
 let drawn = "";
 async function clips() {
   try {
@@ -297,11 +301,16 @@ $("seed").onchange = preview;
 $("count").oninput = total;
 $("go").onclick = async () => { try { $("error").textContent = ""; await post("/api/generate", {config, seed: +$("seed").value, count: +$("count").value, quality: $("quality").value}); clips(); } catch (e) { fail(e); } };
 $("yaml").onclick = async () => { try { const text = await (await post("/api/yaml", {config})).text(); make("a", {href: URL.createObjectURL(new Blob([text])), download: "my_settings.yaml"}).click(); } catch (e) { fail(e); } };
-(async () => {
-  const d = await (await fetch("/api/settings")).json();
+async function begin(sport) {
+  const d = await (await fetch("/api/settings" + (sport ? "?sport=" + sport : ""))).json();
   config = d.config; groups = d.groups;
-  $("settings").append(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const rows = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); if (g.group === "camera") box.append(camerasBox(rows.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...rows); return box; }));
+  $("sports").replaceChildren(...d.sports.map(s => { const on = s === config.sport, b = make("button", {textContent: s[0].toUpperCase() + s.slice(1), className: on ? "on" : "", ariaPressed: on}); b.onclick = () => begin(s).catch(fail); return b; }));
+  $("settings").replaceChildren(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const rows = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); if (g.group === "camera") box.append(camerasBox(rows.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...rows); return box; }));
   total();
+  if (sport) preview();
+}
+(async () => {
+  await begin();
   if (!gl) fail(new Error("This browser has no WebGL2: the preview stays empty, videos still work.")); else { requestAnimationFrame(paint); preview(); }
   clips(); setInterval(clips, 1500);
 })().catch(fail);

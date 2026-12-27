@@ -1,27 +1,50 @@
-# Lengths in metres, angles in degrees, speed in m/s, cadence in steps per minute.
+# Lengths in metres, angles in degrees, speed in m/s (3.3 m/s = 12 km/h), cadence in steps per minute.
 sport: running
 body:
   height: {uniform: [1.55, 1.95]}
-  bmi: {normal: [23, 2.8], min: 18, max: 33}
+  bmi: {normal: [22, 2.3], min: 18, max: 30}
   figure: {uniform: [-1, 1]}   # -1 = typical man, 1 = typical woman
-  shape_spread: 1.0
+  shape_spread: 1.0            # 0 = average body, 1 = natural variety
 motion:
-  speed: {uniform: [2.2, 5.5]}
-  cadence: {normal: [170, 9], min: 145, max: 200}
-  foot_strike: {choice: [rearfoot, midfoot, forefoot]}
-  pelvic_drop: {uniform: [2, 9]}
-  trunk_lean: {uniform: [2, 12]}
-  cycle_variability: 1.0
+  speed: {uniform: [2.3, 5.2]}
+  cadence: {normal: [172, 10], min: 148, max: 200}
+  foot_strike: {choice: [rearfoot, rearfoot, midfoot, forefoot]}
+  stance_knee: {uniform: [37, 47]}           # largest knee flexion while the foot is on the ground
+  heel_kick: {uniform: [0.88, 1.12]}         # 1 = usual for this speed
+  knee_lift: {uniform: [0.85, 1.15]}
+  push_off: {uniform: [0.65, 1.35]}          # low: small steps under the body, high: the leg pushes far behind
+  overstride: {uniform: [0, 0.05]}           # the foot lands further ahead of the body
+  trunk_lean: {uniform: [0, 15]}
+  trunk_sway: {uniform: [0, 4.5]}            # the chest leans from side to side
+  trunk_rotation: {uniform: [0.6, 1.6]}
+  pelvis_sway: {uniform: [0.003, 0.028]}     # the hips move from side to side
+  pelvic_drop: {uniform: [2, 9]}             # on the side of the swinging leg
+  pelvis_rotation: {uniform: [3, 9]}
+  step_width: {uniform: [-0.02, 0.10]}
+  toe_out: {uniform: [0, 12]}
+  knee_in: {uniform: [-0.01, 0.025]}         # the knee moves inwards during stance
+  arm_swing: {uniform: [0.55, 1.4]}
+  arms_across: {uniform: [0.2, 1.8]}         # high: the hands cross the middle of the body
+  elbows_out: {uniform: [3, 24]}
+  elbow_flexion: {uniform: [65, 115]}
+  asymmetry: {uniform: [0, 1.5]}             # difference between left and right
+  cycle_variability: {uniform: [0.5, 1.5]}   # difference from one step to the next
   duration: 8
+  run_length: 6                              # in the laboratory the runner crosses the picture: length of the run
 camera:
-  azimuth: {uniform: [45, 90]}
+  azimuth: {uniform: [45, 90]}               # 90 = side view, 0 = front view, 180 = from behind
   side: {choice: [left, right]}
   height: {uniform: [0.8, 1.35]}
-  fps: {choice: [60, 120]}
-  type: {choice: [tripod, handheld]}
+  distance: {uniform: [3.6, 4.5]}
+  field_of_view: {uniform: [58, 68]}         # degrees, across the picture
+  fps: {choice: [30, 60]}
+  type: {choice: [tripod, handheld, car, roadside, drone]}   # the last three need an outdoor scene, elsewhere: handheld
 look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
-  scene: {choice: [treadmill, track, road]}
-  hair: {choice: [bald, shaved, short, bob, ponytail, bun, long]}
+  fit: {choice: [tight, loose, loose]}       # loose: t-shirt and wide shorts that move
+  shoes: {choice: [white, black, red, blue, yellow, orange]}
+  scene: {choice: [lab, clinic, gym, home, studio, track, path, road]}
+  treadmill: {choice: [true, false]}         # for the laboratory. The other rooms always have a treadmill, outdoors never
+  hair: {choice: [bald, shaved, short, curly, bob, ponytail, bun, long]}
   hair_colour: {choice: [black, brown, blond, red, grey]}

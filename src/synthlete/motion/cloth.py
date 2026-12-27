@@ -139,9 +139,10 @@ def dress(clip: dict, sleeve: float = .60, ease: float = 1., seed: int = 0) -> d
             solid = torch.cat([motion, torch.as_tensor(under["points"])], 1)
             solid_faces = torch.cat([skin, torch.as_tensor(under["faces"]) + len(rest)])
             solid_rest = torch.cat([rest_t, under["shape"]])
-            own = torch.cat([own, torch.arange(len(rest), len(solid_rest))])
-        near = torch.cdist(start, solid_rest[own]).topk(min(130, len(own)), largest=False).indices
-        near = own[near]
+        near = torch.cdist(start, rest_t[own]).topk(min(130, len(own)), largest=False).indices
+        touching = [own[near]]
+        if "shorts" in out:
+            touching.append(len(rest) + torch.cdist(start, solid_rest[len(rest):]).topk(90, largest=False).indices)
         held = torch.as_tensor(np.where(inside < .012)[0] if name == "shorts" else np.arange(0))
         if name == "shorts":
             held = held[start[held, 1] > hips + .06]
@@ -169,15 +170,18 @@ def dress(clip: dict, sleeve: float = .60, ease: float = 1., seed: int = 0) -> d
                 push = (d / size[:, None]) * ((length - size) * .5 * stiff)[:, None]
                 move = torch.zeros_like(x).index_add_(0, ends, torch.cat([push, -push]))
                 x = x + 1.5 * move / weight
-            touch = now[near]
-            d = x[:, None] - touch
-            k = (d * d).sum(2).argmin(1)
-            b, n = near[rows, k], normal[near[rows, k]]
-            depth = (gap - (d[rows, k] * n).sum(1)).clamp(min=0, max=.05)
-            x = x + n * depth[:, None]
-            slide = (x - old) - (now[b] - before[b])           # cloth that touches the skin is dragged along
-            slide = slide - n * (slide * n).sum(1, keepdim=True)
-            x = x - slide * (.35 * (depth > 0))[:, None]
+            for near in touching:                              # the skin, then the shorts for the shirt
+                d = x[:, None] - now[near]
+                k = (d * d).sum(2).argmin(1)
+                b, n = near[rows, k], normal[near[rows, k]]
+                away = (d[rows, k] * n).sum(1)
+                depth = (gap - away).clamp(min=0, max=.05)
+                if near is not touching[0]:                    # below the edge of the shorts there is nothing to touch
+                    depth = depth * ((d[rows, k] - n * away[:, None]).norm(dim=1) < .02)
+                x = x + n * depth[:, None]
+                slide = (x - old) - (now[b] - before[b])       # cloth that touches the skin is dragged along
+                slide = slide - n * (slide * n).sum(1, keepdim=True)
+                x = x - slide * (.35 * (depth > 0))[:, None]
             if len(held):
                 x[held] = x[held] + .6 * (g.on(now)[held] + g.on(normal)[held] * gap - x[held])
             return x, (x - old) / h

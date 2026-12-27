@@ -36,7 +36,7 @@ def _clips(a) -> int:
             info = generate.make(settings, folder, seed, a.quality, not a.no_review, a.keep_pictures,
                                  progress=lambda step, share: print(f"\r[{k + 1}/{len(left)}{rest}] {name}: {share:4.0%} {step:<24}", end="", flush=True))
             made += 1
-            print("" if info["checks"]["valid"] else "  (feet or hands off the bike: see checks in clip.json)")
+            print("" if info["checks"]["valid"] else "  (this body cannot quite do this movement: see checks in clip.json)")
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
             failed.append(name)
             print(f"\n{name} failed: {error}", file=sys.stderr)
