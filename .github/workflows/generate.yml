@@ -9,6 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [tests, cycling, running]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -22,13 +23,22 @@ jobs:
       - run: pip install -e ".[generate,dev]"
       - run: synthlete setup
       - run: synthlete doctor
-      - run: pytest -q
-      - run: synthlete generate examples/short.yaml --quality preview -o clips
-      - run: synthlete generate examples/short.yaml --cameras 3 --desync 0.1 --quality preview -o clips/cameras
-      - run: synthlete photo examples/short.yaml --sweep look.hair=bald,shaved,short,curly,bob,ponytail,bun,long -o clips/hair
-      - run: synthlete photo examples/short.yaml --sweep look.scene=studio,lab,clinic,gym,home,workshop,road -o clips/scenes
-      - uses: actions/upload-artifact@v4
+      - if: matrix.part == 'tests'
+        run: pytest -q
+      - if: matrix.part == 'cycling'
+        run: |
+          synthlete generate examples/short.yaml --quality preview -o clips
+          synthlete generate examples/short.yaml --cameras 3 --desync 0.1 --quality preview -o clips/cameras
+          synthlete photo examples/short.yaml --sweep look.hair=bald,shaved,short,curly,bob,ponytail,bun,long -o clips/hair
+          synthlete photo examples/short.yaml --sweep look.scene=studio,lab,clinic,gym,home,workshop,road -o clips/scenes
+      - if: matrix.part == 'running'
+        run: |
+          synthlete generate examples/short_run.yaml --quality preview -o clips
+          synthlete photo examples/short_run.yaml --sweep look.scene=lab,clinic,track,path,road -o clips/scenes
+          synthlete photo examples/short_run.yaml --sweep motion.bounce=0.75,1.45 --sweep motion.foot_strike=rearfoot,forefoot -o clips/styles
+      - if: matrix.part != 'tests'
+        uses: actions/upload-artifact@v4
         with:
-          name: clip-${{ runner.os }}
+          name: ${{ matrix.part }}-${{ runner.os }}
           path: clips
           retention-days: 3

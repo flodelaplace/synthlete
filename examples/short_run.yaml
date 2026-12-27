@@ -1,0 +1,6 @@
+# Half a second of running, to check an installation.
+sport: running
+body: {height: 1.75, bmi: 22, figure: 0}
+motion: {speed: 3.4, cadence: 168, duration: 0.5}
+camera: {azimuth: 70, side: left, type: car, fps: 25}
+look: {skin: medium, outfit: bright, scene: track, hair: short, hair_colour: brown, glasses: outdoors, lens: orange}
