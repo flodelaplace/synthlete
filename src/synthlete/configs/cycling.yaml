@@ -2,18 +2,27 @@
 sport: cycling
 body:
   height: {uniform: [1.55, 1.95]}
+  bmi: {normal: [23, 2.8], min: 18, max: 33}
   shape_spread: 1.0            # 0 = average body, 1 = natural variety
 bike:
   crank_length: {choice: [0.165, 0.170, 0.1725, 0.175]}
-  knee_flexion_bottom: {uniform: [22, 42]}   # sets the saddle height
+  knee_flexion_min: {uniform: [22, 42]}   # straightest knee of the turn, sets the saddle height
   trunk_angle: {uniform: [25, 58]}           # from horizontal
   elbow_flexion: {uniform: [5, 85]}
+  toe_out: {uniform: [0, 12]}
   colour: {choice: [black, white, red, blue, green]}
 motion:
   cadence: {uniform: [60, 105]}
-  ankling: {uniform: [6, 16]}
-  knee_out: {uniform: [-0.03, 0.05]}
-  cycle_variability: 1.0
+  ankle_range: {uniform: [14, 36]}           # total ankle movement during a turn
+  ankle_phase: {uniform: [265, 310]}         # crank angle where the ankle is the most extended
+  toe_down: {uniform: [8, 28]}
+  knee_out: {uniform: [-0.025, 0.045]}       # mean knee position, positive = outwards
+  knee_sway: {uniform: [0, 0.02]}            # the knee swings in and out during a turn
+  knee_sway_phase: {uniform: [0, 360]}
+  pelvis_rock: {uniform: [0.5, 4]}
+  asymmetry: {uniform: [0, 1.5]}             # difference between left and right
+  cycle_variability: {uniform: [0.5, 1.5]}   # difference from one turn to the next
+  fatigue: {choice: [0, 0, 1]}
   duration: 8
 camera:
   azimuth: {uniform: [45, 75]}               # 90 = side view, 0 = front view

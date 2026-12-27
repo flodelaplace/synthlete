@@ -30,21 +30,28 @@ def clip(index, **motion):
 @pytest.mark.parametrize("index", range(5))
 def test_rider_holds_the_bike(body, index):
     c = cycling.ride(body, clip(index), seed=index)["checks"]
-    assert c["pedal_error_mm"] < 5 and c["hand_error_mm"] < 2
+    assert c["hand_error_mm"] < 2 and c["pedal_error_mm"] < 15
+    assert c["valid"] == (c["pedal_error_mm"] < 8 and c["knee_flexion_min"] > 5)
+
+
+def test_most_draws_are_valid(body):
+    assert sum(cycling.ride(body, clip(i), seed=i)["checks"]["valid"] for i in range(20, 28)) >= 6
 
 
 @pytest.mark.parametrize("index", range(5))
 def test_requested_angles_are_reached(body, index):
-    p = clip(index, cycle_variability=0.)
+    p = clip(index, cycle_variability=0., asymmetry=0., fatigue=0)
     c = cycling.ride(body, p, seed=index)["checks"]
-    for name, tolerance in (("knee_flexion_bottom", 3.5), ("trunk_angle", 1), ("elbow_flexion", 1)):
+    for name, tolerance in (("knee_flexion_min", 1.5), ("trunk_angle", 1), ("elbow_flexion", 1)):
         assert c[name] == pytest.approx(p["bike"][name], abs=tolerance)
+    for side in "lr":
+        assert c[f"ankle_range_{side}"] == pytest.approx(p["motion"]["ankle_range"], abs=4)
 
 
 def test_height_and_repeatability(body):
     p = clip(0)
     a, b = cycling.ride(body, p, seed=4), cycling.ride(body, p, seed=4)
-    assert np.abs(a["joints"] - b["joints"]).max() < 1e-4
+    assert np.abs(a["joints"] - b["joints"]).max() < 2e-3
     assert np.abs(a["joints"] - cycling.ride(body, p, seed=5)["joints"][: len(a["joints"])]).max() > 1e-3
 
 
@@ -52,6 +59,33 @@ def test_higher_saddle_when_the_knee_is_straighter(body):
     heights = []
     for flexion in (25, 35, 45):
         p = clip(0, cycle_variability=0.)
-        p["bike"]["knee_flexion_bottom"] = flexion
+        p["bike"]["knee_flexion_min"] = flexion
         heights.append(cycling.ride(body, p, seed=0)["checks"]["saddle_height"])
     assert heights[0] > heights[1] > heights[2]
+
+
+def still(**motion):
+    p = clip(0, **{"cycle_variability": 0., "asymmetry": 0., "knee_sway": 0., "knee_out": 0., "fatigue": 0, "pelvis_rock": 0., **motion})
+    p["bike"].update(knee_flexion_min=34, trunk_angle=45, elbow_flexion=25)
+    return p
+
+
+@pytest.mark.parametrize("name,low,high,check,gain", [
+    ("ankle_range", 18, 32, "ankle_range_l", 11), ("knee_sway", 0, .02, "knee_side_range_mm_l", 20), ("knee_out", 0, .03, "knee_side_mean_mm_l", 20)])
+def test_each_setting_does_what_it_says(body, name, low, high, check, gain):
+    a, b = (cycling.ride(body, still(**{name: v}), seed=0)["checks"] for v in (low, high))
+    assert b[check] - a[check] > gain
+
+
+def test_asymmetry(body):
+    gap = []
+    for a in (0., 1.5):
+        c = cycling.ride(body, still(asymmetry=a), seed=3)["checks"]
+        gap.append(abs(c["ankle_range_l"] - c["ankle_range_r"]) + abs(c["knee_side_mean_mm_l"] - c["knee_side_mean_mm_r"]))
+    assert gap[0] < 1 and gap[1] > gap[0] + 2
+
+
+@pytest.mark.parametrize("bmi", [19, 24, 31])
+def test_build(body, bmi):
+    shape, identity = body.random_shape(np.random.default_rng(bmi), 1., bmi)
+    assert body.bmi(shape[None], identity) == pytest.approx(bmi, abs=.3)

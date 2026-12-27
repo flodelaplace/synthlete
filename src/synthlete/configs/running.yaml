@@ -2,6 +2,7 @@
 sport: running
 body:
   height: {uniform: [1.55, 1.95]}
+  bmi: {normal: [23, 2.8], min: 18, max: 33}
   shape_spread: 1.0
 motion:
   speed: {uniform: [2.2, 5.5]}

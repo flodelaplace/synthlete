@@ -12,10 +12,22 @@ from ..body.mhr import MHRBody, solve
 
 BB_HEIGHT = .27                                   # bottom bracket above the ground, m
 DEFAULTS = {
-    "body": {"height": 1.75, "shape_spread": 1.0},
-    "bike": {"crank_length": .1725, "knee_flexion_bottom": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
+    "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0},
+    "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
              "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.},
-    "motion": {"cadence": 88., "ankling": 12., "toe_down": 18., "knee_out": 0., "gaze": -20., "cycle_variability": 1.0, "duration": 8.},
+    "motion": {
+        "cadence": 88., "duration": 8., "gaze": -20.,
+        "ankle_range": 24.,        # total ankle movement during a turn, degrees
+        "ankle_phase": 285.,       # crank angle where the ankle is the most extended (0 = top, 90 = forward)
+        "toe_down": 18.,           # mean foot pitch, degrees
+        "knee_out": 0.,            # mean sideways position of the knee, m, positive = outwards
+        "knee_sway": .006,         # the knee moves sideways by this much each way during a turn, m
+        "knee_sway_phase": 330.,   # crank angle where the knee is the furthest out
+        "pelvis_rock": 2.,         # the pelvis tips from side to side by this much each way, degrees
+        "asymmetry": 1.0,          # 0 = both legs alike, 1 = natural left/right differences
+        "cycle_variability": 1.0,  # 0 = every turn identical, 1 = natural
+        "fatigue": 0.,             # slow drift until the end of the clip: heels drop, knees open, pelvis rocks more
+    },
     "camera": {"fps": 30},
 }
 SIDES = {"l": 1., "r": -1.}
@@ -65,7 +77,7 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     bike, mo, fps = cfg["bike"], cfg["motion"], float(cfg["camera"]["fps"])
     rng = np.random.default_rng([seed, 1])
     T, J, dev = body.tensor, body.joint, body.device
-    shape, identity = body.random_shape(np.random.default_rng([seed, 0]), cfg["body"]["shape_spread"])
+    shape, identity = body.random_shape(np.random.default_rng([seed, 0]), cfg["body"]["shape_spread"], cfg["body"]["bmi"])
 
     # the person standing: size, and the foot as a rigid block measured from the sole under the ball
     v0 = body.vertices(shape[None], identity)[0]
@@ -130,17 +142,27 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     speed = 6. * mo["cadence"] / fps * (1 + .03 * noise(1.2)[:, 0])
     theta = rng.uniform(0, 360) + np.concatenate([[0.], np.cumsum(speed)[:-1]])          # right crank, 0 = top
     crank = {"r": T(np.radians(theta)), "l": T(np.radians(theta + 180))}
-    ankle_noise = {c: T(np.radians(3. * noise(.6)[:, 0])) for c in SIDES}
+    ankle_noise = {c: T(np.radians(1.5 * noise(.6)[:, 0])) for c in SIDES}
     knee_noise = {c: T(.007 * noise(.6)[:, 0]) for c in SIDES}
+    # what makes one leg differ from the other, drawn once per rider
+    habit = np.random.default_rng([seed, 2]).standard_normal(5).clip(-2, 2) * mo["asymmetry"] * [1.2, 1.2, .005, .003, 1.5]
+    side = {c: dict(zip(("ankle", "toe_down", "knee_out", "knee_sway", "toe_out"), SIDES[c] * habit)) for c in SIDES}
+    tired = T(mo["fatigue"] * np.linspace(0, 1, n) ** 1.5)
+    turn_scale = {c: T(1 + .12 * noise(1.5)[:, 0]) for c in SIDES}                       # ankle range changes from turn to turn
 
-    def feet(c, t, extra):
-        pitch = torch.deg2rad(mo["toe_down"] + mo["ankling"] * torch.cos(t - np.radians(280.))) + extra
-        R = _rx(pitch) @ _ry(torch.full_like(pitch, SIDES[c] * np.radians(bike["toe_out"])))
+    def ankle_curve(c, t):
+        """Ankle movement around its mean, radians, positive = extended."""
+        return np.radians(mo["ankle_range"] + 2 * side[c]["ankle"]) / 2 * torch.cos(t - np.radians(mo["ankle_phase"]))
+
+    def feet(c, t, pitch):
+        """Foot joints for a foot pitch (radians, positive = toes down) with the ball of the foot on the pedal."""
+        d = side[c]
+        R = _rx(pitch) @ _ry(torch.full_like(pitch, SIDES[c] * np.radians(bike["toe_out"] + d["toe_out"])))
         axle = torch.stack([torch.full_like(t, SIDES[c] * bike["pedal_width"]), BB_HEIGHT + bike["crank_length"] * torch.cos(t),
                             bike["crank_length"] * torch.sin(t)], -1)
         return (axle + R @ T([0, bike["cleat_stack"], 0]))[:, None] + torch.einsum("bij,kj->bki", R, foot[c])
 
-    # ---- saddle height: the requested knee flexion with the right pedal at the bottom
+    # ---- legs
     leg_i = {c: body.index(*[f"{c}_{q}" for q in _LEG]) for c in SIDES}
     leg_j = {c: J(f"{c}_upleg", f"{c}_lowleg", f"{c}_talocrural") for c in SIDES}
     rest = T([0., 0., -.9, 1.1, 0., 0., 0.])
@@ -152,34 +174,80 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     def leg(c, target, base_rows, centre, knee_x):
         def f(q, rows):
             p = base_rows[rows].clone()
-            p[:, leg_i[c]] = q[:, :7]
-            mid = centre[rows].clone()
-            if q.shape[1] == 8:
-                mid[:, 1] = q[:, 7]
-            k = pelvis_to(fk(p), mid)
+            p[:, leg_i[c]] = q
+            k = pelvis_to(fk(p), centre[rows])
             H, K, A = (k[:, i] for i in leg_j[c])
-            r = [((k[:, foot_joints[c]] - target[rows]) * 25).flatten(1), (K[:, 0] - .5 * (H[:, 0] + A[:, 0]) - SIDES[c] * knee_x[rows])[:, None] * 6, (q[:, :7] - rest) * weight]
-            if q.shape[1] == 8:
-                r.append((_bend(H, K, A) - bike["knee_flexion_bottom"])[:, None] * .3)
+            r = [((k[:, foot_joints[c]] - target[rows]) * 25).flatten(1), (K[:, 0] - .5 * (H[:, 0] + A[:, 0]) - SIDES[c] * knee_x[rows])[:, None] * 6, (q - rest) * weight]
             return torch.cat(r, 1)
         return f
 
-    down = torch.full((1,), np.pi, device=dev)
-    centre0 = T([[0., BB_HEIGHT + .70, -bike["saddle_setback"]]])
-    one = leg("r", feet("r", down, 0 * down), base[None], centre0, T([mo["knee_out"]]))
-    lo8, hi8 = torch.cat([body.low[leg_i["r"]], T([.6])]), torch.cat([body.high[leg_i["r"]], T([1.5])])
-    x = solve(one, torch.cat([rest, centre0[0, 1:2]])[None], lo8, hi8, 60, max_step=.2)
-    saddle_y = float(x[0, 7])
+    def pelvis(deg, rock):
+        """Regular part of the pelvis movement: position (m) and rotation (rad)."""
+        q = np.radians(deg)
+        return (np.stack([.006 * np.sin(q + .4), .003 * np.cos(2 * q), .002 * np.sin(2 * q)], 1),
+                np.stack([0 * q, np.radians(1.5) * np.cos(q), np.radians(rock) * np.sin(q + .4)], 1))
+
+    root = body.index("root_rx", "root_ry", "root_rz")
+    knee_habit = {c: (lambda t, c=c: mo["knee_out"] + side[c]["knee_out"] + (mo["knee_sway"] + side[c]["knee_sway"])
+                      * torch.cos(t - np.radians(mo["knee_sway_phase"]))) for c in SIDES}
+    turn_deg = np.arange(0, 360, 15.)
+    regular = {"r": T(np.radians(turn_deg)), "l": T(np.radians(turn_deg + 180))}
+    warm = {c: rest[None].repeat(len(turn_deg), 1) for c in SIDES}
+
+    pos, rot = pelvis(turn_deg, mo["pelvis_rock"])
+    turn_p = base[None].repeat(len(turn_deg), 1)
+    turn_p[:, root] += T(rot)
+    foot_mean = {c: np.radians(mo["toe_down"] + side[c]["toe_down"]) for c in SIDES}
+    pitch = {c: foot_mean[c] + ankle_curve(c, regular[c]) for c in SIDES}
+
+    def smooth(t, value, at):
+        """Keep the mean and the first two harmonics of a turn."""
+        waves = lambda a: torch.stack([torch.ones_like(a)] + [g(m * a) for m in (1, 2) for g in (torch.cos, torch.sin)], 1)
+        return (waves(at) @ torch.linalg.lstsq(waves(t), value[:, None]).solution)[:, 0]
+
+    def one_turn(height, steps):
+        """Solve a regular turn. Returns the smallest knee flexion (mean of both legs) and moves the foot pitch
+        so that foot and shin together give the requested ankle movement."""
+        centre = T(np.array([0., height, -bike["saddle_setback"]]) + pos)
+        flexion = []
+        for c in SIDES:
+            f = leg(c, feet(c, regular[c], pitch[c]), turn_p, centre, knee_habit[c](regular[c]))
+            warm[c] = solve(f, warm[c], body.low[leg_i[c]], body.high[leg_i[c]], steps)
+            q = turn_p.clone()
+            q[:, leg_i[c]] = warm[c]
+            k = fk(q)
+            H, K, A = (k[:, i] for i in leg_j[c])
+            extended = -torch.deg2rad(_bend(K, A, k[:, foot_joints[c][2]]))
+            pitch[c] = pitch[c] + .5 * smooth(regular[c], ankle_curve(c, regular[c]) - extended, regular[c])
+            pitch[c] = pitch[c] - pitch[c].mean() + foot_mean[c]
+            flexion.append(float(_bend(H, K, A).min()))
+        return np.mean(flexion)
+
+    # saddle height that gives the requested knee flexion, found together with the foot pitch
+    saddle_y = BB_HEIGHT + .42 * cfg["body"]["height"]
+    one_turn(saddle_y, 30)
+    for step in range(25):
+        now = one_turn(saddle_y, 6)
+        gap = bike["knee_flexion_min"] - now
+        if step > 5 and abs(gap) < .2:
+            break
+        saddle_y -= float(np.clip(gap / 550., -.02, .02))             # about 4 to 6 degrees per centimetre
+
+    def shin_part(c, t):
+        """Foot pitch without the ankle movement, as a smooth function of the crank angle."""
+        return smooth(regular[c], pitch[c] - ankle_curve(c, regular[c]), t)
 
     # ---- every frame: the pelvis sways a little, the hands do not move
-    sway = np.stack([.006 * np.sin(np.radians(theta) + .4), .003 * np.cos(2 * np.radians(theta)), .002 * np.sin(2 * np.radians(theta))], 1)
-    centre = T(np.array([0., saddle_y, -bike["saddle_setback"]]) + sway + noise(1., 3) * [.004, .003, .006])
+    pos, rot = pelvis(theta, mo["pelvis_rock"] * (1 + .5 * tired.cpu().numpy()))
+    centre = T(np.array([0., saddle_y, -bike["saddle_setback"]]) + pos + noise(1., 3) * [.004, .002, .003])
     P = base[None].repeat(n, 1)
-    turn = np.stack([np.radians(1.0 * noise(1.)[:, 0]), np.radians(1.5 * np.cos(np.radians(theta)) + noise(.8)[:, 0]), np.radians(2. * np.sin(np.radians(theta) + .4) + noise(.8)[:, 0])], 1)
-    P[:, body.index("root_rx", "root_ry", "root_rz")] += T(turn)
+    P[:, root] += T(rot + np.radians(np.stack([.6 * noise(1.)[:, 0], noise(.8)[:, 0], .7 * noise(.8)[:, 0]], 1)))
+    pedal = {}
     for c in SIDES:
-        f = leg(c, feet(c, crank[c], ankle_noise[c]), P, centre, mo["knee_out"] + knee_noise[c])
-        P[:, leg_i[c]] = solve(f, rest[None].repeat(n, 1), body.low[leg_i[c]], body.high[leg_i[c]], 30)
+        pedal[c] = feet(c, crank[c], shin_part(c, crank[c]) + ankle_curve(c, crank[c]) * turn_scale[c] + ankle_noise[c] - .1 * tired)
+        f = leg(c, pedal[c], P, centre, knee_habit[c](crank[c]) + knee_noise[c] + .015 * tired)
+        nearest = (torch.cos(crank[c][:, None] - regular[c][None])).argmax(1)
+        P[:, leg_i[c]] = solve(f, warm[c][nearest], body.low[leg_i[c]], body.high[leg_i[c]], 30)
     hand_j = {c: arm[c][2:] for c in SIDES}
     offset = T([0., saddle_y, -bike["saddle_setback"]]) - still[hips].mean(0)
     grip = {c: still[hand_j[c]] + offset for c in SIDES}
@@ -202,16 +270,27 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     k = k + move
     verts = body.vertices(P, identity) * s + move
     knee = {c: _bend(*(k[:, i] for i in leg_j[c])) for c in SIDES}
-    bottom = torch.cos(crank["r"]).argmin()
     trunk = k[:, shoulders].mean(1) - k[:, hips].mean(1)
+    def lateral(c):
+        H, K, A = (k[:, i] for i in leg_j[c])
+        return SIDES[c] * (K[:, 0] - .5 * (H[:, 0] + A[:, 0])) * 1000
+
+    def span(v):
+        return float(torch.quantile(v, .98) - torch.quantile(v, .02))
+
+    ankle = {c: _bend(k[:, leg_j[c][1]], k[:, leg_j[c][2]], k[:, foot_joints[c][2]]) for c in SIDES}
     checks = {
-        "pedal_error_mm": max(float((k[:, foot_joints[c]] - feet(c, crank[c], ankle_noise[c])).norm(dim=-1).max()) for c in SIDES) * 1000,
+        **{f"ankle_range_{c}": span(ankle[c]) for c in SIDES}, **{f"knee_side_range_mm_{c}": span(lateral(c)) for c in SIDES},
+        **{f"knee_side_mean_mm_{c}": float(lateral(c).mean()) for c in SIDES},
+        "pedal_error_mm": max(float((k[:, foot_joints[c]] - pedal[c]).norm(dim=-1).max()) for c in SIDES) * 1000,
         "hand_error_mm": max(float((k[:, hand_j[c]] - grip[c]).norm(dim=-1).max()) for c in SIDES) * 1000,
-        "knee_flexion_bottom": float(knee["r"][bottom]), "knee_flexion_top": float(knee["r"].max()),
+        "knee_flexion_min": float(.5 * sum(torch.quantile(knee[c], .02) for c in SIDES)), "knee_flexion_max": float(.5 * sum(torch.quantile(knee[c], .98) for c in SIDES)),
         "trunk_angle": float(_pitch(trunk).mean()), "elbow_flexion": float(_bend(*(k[:, i] for i in arm["l"][:3])).mean()),
         "largest_step_deg": float(torch.rad2deg((P[1:, 3:68] - P[:-1, 3:68]).abs().max())) * fps / 30.,
-        "saddle_height": saddle_y - BB_HEIGHT, "height": float(cfg["body"]["height"]),
+        "bmi": body.bmi(shape[None], identity), "saddle_height": saddle_y - BB_HEIGHT, "height": float(cfg["body"]["height"]),
     }
+    # some draws ask for the impossible, for instance a very high saddle with the heel down
+    checks["valid"] = bool(checks["pedal_error_mm"] < 8 and checks["hand_error_mm"] < 2 and checks["knee_flexion_min"] > 5)
     return {"vertices": verts.cpu().numpy(), "faces": body.faces, "joints": k.cpu().numpy(), "crank_angle": theta, "fps": fps,
             "hands": np.stack([(grip[c][0]).cpu().numpy() for c in ("l", "r")]), "saddle": np.array([0, saddle_y, -bike["saddle_setback"]]),
             "settings": cfg, "checks": checks}
