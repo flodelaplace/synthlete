@@ -1,14 +1,16 @@
-"""Needs torch, mhr and the MHR assets: set SYNTHLETE_ASSETS to the folder that holds rig.npz and lod1.npz."""
-import os
+"""Needs torch, mhr and the body model (synthlete setup)."""
 
 import numpy as np
 import pytest
 
 pytest.importorskip("torch")
 pytest.importorskip("mhr")
-ASSETS = os.environ.get("SYNTHLETE_ASSETS")
-if not ASSETS:
-    pytest.skip("SYNTHLETE_ASSETS is not set", allow_module_level=True)
+
+from synthlete.assets import mhr_folder  # noqa: E402
+from synthlete.generate import asset_folder  # noqa: E402
+
+if not (mhr_folder(asset_folder()) / "rig.npz").exists():
+    pytest.skip("run: synthlete setup", allow_module_level=True)
 
 from synthlete import params  # noqa: E402
 from synthlete.body.mhr import MHRBody  # noqa: E402
@@ -17,7 +19,7 @@ from synthlete.motion import cycling  # noqa: E402
 
 @pytest.fixture(scope="module")
 def body():
-    return MHRBody(ASSETS)
+    return MHRBody(mhr_folder(asset_folder()))
 
 
 def clip(index, **motion):
@@ -89,3 +91,16 @@ def test_asymmetry(body):
 def test_build(body, bmi):
     shape, identity = body.random_shape(np.random.default_rng(bmi), 1., bmi)
     assert body.bmi(shape[None], identity) == pytest.approx(bmi, abs=.3)
+
+
+def test_figure(body):
+    """Same build, other silhouette: wider hips against the shoulders for a woman."""
+    ratio = []
+    for figure in (-1., 1.):
+        shape, identity = body.random_shape(np.random.default_rng(1), 0., 23., figure)
+        v = body.vertices(shape[None], identity)[0].numpy()
+        k = body.fk(shape[None])[0].numpy()
+        hip = k[body.joint("l_upleg")[0], 1]
+        near = np.abs(v[:, 1] - hip) < .03
+        ratio.append(np.ptp(v[near & (np.abs(v[:, 0]) < .3)][:, 0]))
+    assert ratio[1] > ratio[0] + .01

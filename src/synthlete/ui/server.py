@@ -1,0 +1,158 @@
+"""Small web server on this computer only. No other package needed."""
+from __future__ import annotations
+
+import json
+import queue
+import re
+import struct
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+
+from .. import generate, params
+from .describe import page_settings
+
+FILES = {"review.mp4": "video/mp4", "video.mp4": "video/mp4", "angles.mot": "text/plain", "markers.trc": "text/plain", "model.osim": "application/xml",
+         "camera.json": "application/json", "settings.yaml": "text/plain", "points.npz": "application/octet-stream"}
+_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+
+class Studio:
+    def __init__(self, folder):
+        self.folder = Path(folder).resolve()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.jobs: dict[str, dict] = {}
+        self.waiting: queue.Queue = queue.Queue()
+        self.lock = threading.Lock()
+        self.body = None
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def preview(self, config: dict, seed: int) -> bytes:
+        """One turn of the pedals: header, faces, then vertices for each picture."""
+        from ..body.mhr import MHRBody
+        from ..motion import cycling
+        settings = params.sample(config, seed, 0)
+        turn = 60. / float(settings.get("motion", {}).get("cadence", 88))
+        settings["camera"] = {**settings.get("camera", {}), "fps": 24 / turn}
+        settings["motion"] = {**settings.get("motion", {}), "duration": turn}
+        with self.lock:
+            if self.body is None:
+                self.body = MHRBody(generate.mhr_folder(generate.asset_folder()))
+            clip = cycling.ride(self.body, settings, seed * 100003)
+        v = clip["vertices"].astype(np.float32)
+        head = json.dumps({"frames": len(v), "points": v.shape[1], "faces": len(clip["faces"]), "checks": clip["checks"], "settings": params.sample(config, seed, 0),
+                           "saddle": clip["saddle"].tolist(), "hands": clip["knuckles"].tolist(), "bottom_bracket": cycling.BB_HEIGHT, "crank": clip["settings"]["bike"]["crank_length"],
+                           "crank_angle": clip["crank_angle"].tolist()}).encode()
+        head += b" " * (-len(head) % 4)
+        return struct.pack("<I", len(head)) + head + clip["faces"].astype("<u4").tobytes() + v.astype("<f4").tobytes()
+
+    def order(self, config: dict, seed: int, count: int, quality: str) -> list[str]:
+        if quality not in generate.QUALITY or not 1 <= count <= 500:
+            raise ValueError("wrong quality or number of clips")
+        names = []
+        for i in range(count):
+            name = f"{config['sport']}_{seed}_{i:04d}"
+            while name in self.jobs or (self.folder / name).exists():
+                name += "b"
+            self.jobs[name] = {"name": name, "step": "waiting", "share": 0.}
+            self.waiting.put((name, params.sample(config, seed, i), seed * 100003 + i, quality))
+            names.append(name)
+        return names
+
+    def work(self):
+        while True:
+            name, settings, seed, quality = self.waiting.get()
+            job = self.jobs[name]
+            try:
+                generate.make(settings, self.folder / name, seed, quality, progress=lambda step, share: job.update(step=step, share=round(share, 3)))
+            except Exception as error:                          # shown on the page, the next clip goes on
+                job.update(step="failed", error=str(error)[-600:])
+
+    def clips(self) -> list[dict]:
+        out = {}
+        for path in sorted(self.folder.glob("*/clip.json"), key=lambda p: -p.stat().st_mtime):
+            if (path.parent / "review.mp4").exists() and self.jobs.get(path.parent.name, {}).get("step", "done") == "done":
+                info = json.loads(path.read_text())
+                out[path.parent.name] = {"name": path.parent.name, "step": "done", "share": 1., "look": info["look"], "checks": info["checks"],
+                                         "landmark_error_mm": info["landmark_error_mm"], "files": [f for f in FILES if (path.parent / f).exists()]}
+        return [j for j in self.jobs.values() if j["name"] not in out] + list(out.values())
+
+
+def handler(studio: Studio, port: int):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def answer(self, data: bytes, kind: str, code: int = 200, extra: dict | None = None):
+            self.send_response(code)
+            for k, v in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store", **(extra or {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def json(self, value, code=200):
+            self.answer(json.dumps(value).encode(), "application/json", code)
+
+        def local(self) -> bool:
+            """Refuse requests sent by other web sites."""
+            return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if not self.local():
+                return self.json({"error": "local use only"}, 403)
+            if path == "/":
+                return self.answer((Path(__file__).parent / "page.html").read_bytes(), "text/html; charset=utf-8")
+            if path == "/api/settings":
+                return self.json({"groups": page_settings(), "config": params.load("cycling")})
+            if path == "/api/clips":
+                return self.json(studio.clips())
+            parts = path.strip("/").split("/")
+            if len(parts) == 3 and parts[0] == "clips" and _NAME.fullmatch(parts[1]) and parts[2] in FILES:
+                file = studio.folder / parts[1] / parts[2]
+                if file.exists():
+                    return self.send_file(file, FILES[parts[2]])
+            return self.json({"error": "not found"}, 404)
+
+        def send_file(self, file: Path, kind: str):
+            size = file.stat().st_size
+            asked = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            first = int(asked[1]) if asked else 0
+            last = min(int(asked[2]) if asked and asked[2] else size - 1, size - 1)
+            if first > last:
+                return self.answer(b"", kind, 416, {"Content-Range": f"bytes */{size}"})
+            with file.open("rb") as f:
+                f.seek(first)
+                data = f.read(last - first + 1)
+            self.answer(data, kind, 206 if asked else 200, {"Accept-Ranges": "bytes", **({"Content-Range": f"bytes {first}-{last}/{size}"} if asked else {})})
+
+        def do_POST(self):
+            if not self.local() or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self.json({"error": "local use only"}, 403)
+            try:
+                order = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if self.path == "/api/preview":
+                    return self.answer(studio.preview(order["config"], int(order["seed"])), "application/octet-stream")
+                if self.path == "/api/generate":
+                    return self.json(studio.order(order["config"], int(order["seed"]), int(order["count"]), order["quality"]))
+                if self.path == "/api/yaml":
+                    import yaml
+                    return self.answer(yaml.safe_dump(order["config"], sort_keys=False).encode(), "text/plain; charset=utf-8")
+            except (ValueError, KeyError, TypeError, RuntimeError, OSError) as error:
+                return self.json({"error": str(error)}, 400)
+            return self.json({"error": "not found"}, 404)
+    return Handler
+
+
+def run(port: int = 8600, folder="clips", browser: bool = True) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler(Studio(folder), port))
+    print(f"Synthlete: http://127.0.0.1:{port}   (Ctrl+C to stop)")
+    if browser:
+        threading.Timer(.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

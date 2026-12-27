@@ -3,6 +3,7 @@ sport: running
 body:
   height: {uniform: [1.55, 1.95]}
   bmi: {normal: [23, 2.8], min: 18, max: 33}
+  figure: {uniform: [-1, 1]}   # -1 = typical man, 1 = typical woman
   shape_spread: 1.0
 motion:
   speed: {uniform: [2.2, 5.5]}
@@ -17,8 +18,10 @@ camera:
   side: {choice: [left, right]}
   height: {uniform: [0.8, 1.35]}
   fps: {choice: [60, 120]}
-  handheld: {choice: [false, true]}
+  type: {choice: [tripod, handheld]}
 look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
   scene: {choice: [treadmill, track, road]}
+  hair: {choice: [bald, shaved, short, bob, ponytail, bun, long]}
+  hair_colour: {choice: [black, brown, blond, red, grey]}

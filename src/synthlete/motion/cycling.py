@@ -12,7 +12,7 @@ from ..body.mhr import MHRBody, solve
 
 BB_HEIGHT = .27                                   # bottom bracket above the ground, m
 DEFAULTS = {
-    "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0},
+    "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0, "figure": 0.},
     "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
              "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.},
     "motion": {
@@ -77,7 +77,7 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     bike, mo, fps = cfg["bike"], cfg["motion"], float(cfg["camera"]["fps"])
     rng = np.random.default_rng([seed, 1])
     T, J, dev = body.tensor, body.joint, body.device
-    shape, identity = body.random_shape(np.random.default_rng([seed, 0]), cfg["body"]["shape_spread"], cfg["body"]["bmi"])
+    shape, identity = body.random_shape(np.random.default_rng([seed, 0]), cfg["body"]["shape_spread"], cfg["body"]["bmi"], cfg["body"]["figure"])
 
     # the person standing: size, and the foot as a rigid block measured from the sole under the ball
     v0 = body.vertices(shape[None], identity)[0]
@@ -98,6 +98,8 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     # ---- upper body, both sides together
     curl = [f"{c}_{f}{i}_rz" for c in SIDES for f in ("index", "middle", "ring", "pinky") for i in (1, 2, 3)]
     base[body.index(*curl)] = .75
+    for c in SIDES:                                                # thumbs close around the hoods
+        base[body.index(f"{c}_thumb0_rz", f"{c}_thumb1_rz", f"{c}_thumb2_rz", f"{c}_thumb3_rz")] = T([.35, .4, .7, .6])
     trunk_i, arm_i = body.index(*_TRUNK), {c: body.index(*[f"{c}_{a}" for a in _ARM]) for c in SIDES}
     start = T([np.radians(90 - bike["trunk_angle"]) * .55, .25, .25, -.1, -.1] + [0., 0., 0., 0., 0., .4, 0., 0., 0.])
     low = torch.cat([body.low[trunk_i], body.low[arm_i["l"]]]); high = torch.cat([body.high[trunk_i], body.high[arm_i["l"]]])
@@ -291,6 +293,13 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     }
     # some draws ask for the impossible, for instance a very high saddle with the heel down
     checks["valid"] = bool(checks["pedal_error_mm"] < 8 and checks["hand_error_mm"] < 2 and checks["knee_flexion_min"] > 5)
-    return {"vertices": verts.cpu().numpy(), "faces": body.faces, "joints": k.cpu().numpy(), "crank_angle": theta, "fps": fps,
+    carried = {name: (v * s + move[:, 0]).cpu().numpy() for name, v in body.bone_landmarks(P, shape, identity).items()}
+    rest = shape.clone()
+    rest_move = T([0., -sole, 0.])
+    standing = {name: (v[0] * s + rest_move).cpu().numpy() for name, v in body.bone_landmarks(rest[None], rest, identity).items()}
+    truth = {"landmarks": carried, "standing": standing, "axes": {k_: v.cpu().numpy() for k_, v in body.hinge_axes(rest).items()}}
+    knuckles = np.stack([still[hand_j[c][1:]].mean(0).add(offset).cpu().numpy() for c in ("l", "r")])
+    return {"truth": truth, "rest": (v0 * s + rest_move).cpu().numpy(), "rest_joints": (k0 + rest_move).cpu().numpy(), "joint_names": body.joints,
+            "knuckles": knuckles, "sport": "cycling", "vertices": verts.cpu().numpy(), "faces": body.faces, "joints": k.cpu().numpy(), "crank_angle": theta, "fps": fps,
             "hands": np.stack([(grip[c][0]).cpu().numpy() for c in ("l", "r")]), "saddle": np.array([0, saddle_y, -bike["saddle_setback"]]),
             "settings": cfg, "checks": checks}

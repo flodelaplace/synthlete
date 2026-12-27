@@ -1,0 +1,73 @@
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import numpy as np
+import pytest
+
+from synthlete import generate, params
+from synthlete.ui import describe, server
+
+
+@pytest.mark.parametrize("kind", ["tripod", "handheld", "car", "roadside", "drone"])
+def test_camera(kind):
+    c = generate.camera_path({"type": kind, "side": "right", "azimuth": 60}, 90, 1280, 720, 3, speed=9.)
+    r = np.array(c["camera_path"]["rotation"])
+    assert np.allclose(r @ r.transpose(0, 2, 1), np.eye(3), atol=1e-9) and np.allclose(np.linalg.det(r), 1)
+    athlete = generate.project(np.tile([[0., .9, 0.]], (90, 1, 1)), c)
+    assert np.abs(athlete[:, 0] - [640, 360]).max() < 130                          # stays in the middle
+    up = generate.project(np.tile([[[0., .5, 0.], [0., 1.4, 0.]]], (90, 1, 1)), c)
+    assert (up[:, 0, 1] > up[:, 1, 1]).all()                                       # y goes down in a picture
+    moved = np.ptp(np.array(c["camera_path"]["position"]), axis=0).max()
+    assert (moved == 0) == (kind == "tripod")
+    if kind == "roadside":
+        assert moved == pytest.approx(9 * 89 / 30, rel=.05)
+
+
+def test_road_cameras_indoors_are_handheld():
+    a, b = (generate.camera_path({"type": k}, 30, 640, 360, 1) for k in ("car", "handheld"))
+    assert a == b
+    with pytest.raises(ValueError):
+        generate.camera_path({"type": "helicopter"}, 30, 640, 360, 1)
+
+
+def test_page_knows_every_setting_of_the_config():
+    known = set(describe.CYCLING) | set(describe.CHOICES)
+    config = params.load("cycling")
+    assert {(g, k) for g, values in config.items() if isinstance(values, dict) for k in values} <= known
+    for i in range(30):
+        s = params.sample(config, 0, i)
+        for (g, k), (_, _, low, high, *_) in describe.CYCLING.items():
+            if k in s[g]:
+                assert low <= s[g][k] <= high, (g, k)
+        for (g, k), (_, options) in describe.CHOICES.items():
+            if k in s[g]:
+                assert s[g][k] in options, (g, k)
+
+
+def test_server(tmp_path):
+    web = ThreadingHTTPServer(("127.0.0.1", 0), None)
+    port = web.server_address[1]
+    web.RequestHandlerClass = server.handler(server.Studio(tmp_path), port)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+
+    def ask(path, host=None, data=None, kind="application/json"):
+        q = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers={"Content-Type": kind, **({"Host": host} if host else {})})
+        try:
+            with urllib.request.urlopen(q) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+    (tmp_path.parent / "secret").write_text("x")
+    clip = tmp_path / "a_1"
+    clip.mkdir()
+    (clip / "angles.mot").write_text("0123456789")
+    assert ask("/")[0] == 200 and json.loads(ask("/api/settings")[1])["config"]["sport"] == "cycling"
+    assert ask("/clips/a_1/angles.mot") == (200, b"0123456789")
+    assert ask("/clips/../secret")[0] == 404 and ask("/clips/a_1/other")[0] == 404
+    assert ask("/", host="example.com")[0] == 403                                  # another site must not reach it
+    body = json.dumps({"config": params.load("cycling"), "seed": 1, "count": 1, "quality": "best"}).encode()
+    assert ask("/api/generate", data=body, kind="text/plain")[0] == 403 and ask("/api/generate", data=body)[0] == 400
+    web.shutdown()

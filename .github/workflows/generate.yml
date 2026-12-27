@@ -1,0 +1,31 @@
+# The whole chain on a clean machine: install, download, OpenSim angles, one short clip rendered on the processor.
+name: generate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  clip:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[generate,dev]"
+      - run: synthlete setup
+      - run: synthlete doctor
+      - run: pytest -q
+      - run: synthlete generate examples/short.yaml --quality preview -o clips
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clip-${{ runner.os }}
+          path: clips
+          retention-days: 3

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synthlete</title>
+<style>
+:root{--ground:#f3f5f7;--sheet:#fff;--ink:#18212c;--soft:#5b6775;--line:#dce1e7;--accent:#1f6fd6;--accent-ink:#fff;--warm:#e07a1f;--tint:#e8f0fb;--view:#e9edf1}
+@media (prefers-color-scheme:dark){:root{--ground:#12171d;--sheet:#1a2129;--ink:#e8edf2;--soft:#9aa7b5;--line:#2c3641;--accent:#5b9bf0;--accent-ink:#0c1420;--warm:#f0974a;--tint:#1d2c40;--view:#222b35}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:20px;padding:12px 20px;background:var(--sheet);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2;flex-wrap:wrap}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+h2{font-size:15px;margin:0}
+.push{margin-left:auto}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+main{display:grid;grid-template-columns:minmax(330px,400px) 1fr;gap:20px;padding:20px;align-items:start}
+aside{background:var(--sheet);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+details{border-bottom:1px solid var(--line)}details:last-child{border:0}
+summary{padding:12px 16px;cursor:pointer;font-weight:650}
+.set{padding:8px 16px 12px;display:grid;gap:4px}
+.name{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name button{font-size:12px;padding:2px 9px}
+.value{display:flex;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+.value input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.value output{min-width:64px;text-align:right}
+input[type=number],select{font:inherit;color:inherit;background:var(--ground);border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:86px}
+select{width:auto}
+small{color:var(--soft)}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{background:var(--tint);border-color:var(--accent)}
+button.main{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:650}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:3px 10px;font-size:13px}
+section{display:grid;gap:20px;min-width:0}
+.view{background:var(--view);border:1px solid var(--line);border-radius:10px;position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:min(56vh,560px);touch-action:none;cursor:grab}
+.facts{position:absolute;left:14px;top:12px;font-variant-numeric:tabular-nums;display:grid;gap:2px;pointer-events:none}
+.note{position:absolute;right:14px;bottom:10px;color:var(--soft);font-size:13px}
+.clips{display:grid;gap:16px}
+.clip{background:var(--sheet);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.clip video{display:block;width:100%;background:#000}
+.clip .foot{padding:12px 16px;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+.clip a{color:var(--accent)}
+progress{flex:1;min-width:140px;height:8px;accent-color:var(--accent)}
+.error{color:#c43d2b;white-space:pre-wrap}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Synthlete</h1>
+  <div class="row"><label>Athlete number <input type="number" id="seed" value="1" min="0" step="1"></label><button id="draw">Draw another</button></div>
+  <div class="row push">
+    <label>Clips <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label>
+    <label>Quality <select id="quality"><option value="preview">Preview, 360p</option><option value="standard" selected>Standard, 720p</option><option value="high">High, 1080p</option></select></label>
+    <button id="yaml">Save settings</button>
+    <button class="main" id="go">Make the video</button>
+  </div>
+</header>
+<main>
+  <aside id="settings"></aside>
+  <section>
+    <div class="view"><canvas id="view"></canvas><div class="facts" id="facts"></div><div class="note" id="note">Drag to turn, wheel to zoom</div></div>
+    <div class="error" id="error" role="alert"></div>
+    <div class="clips" id="clips"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const nice = v => v === true ? "yes" : v === false ? "no" : String(v).replaceAll("_", " ");
+let config, groups, last = null;
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error((await r.json()).error);
+  return r;
+}
+const fail = e => { $("error").textContent = e.message || String(e); };
+
+// ---- settings
+function numberRow(g, s) {
+  const read = () => config[g][s.key];
+  const box = make("div", {className: "set"});
+  const digits = Math.max(0, -Math.floor(Math.log10(s.step) + 1e-9)) + (s.step === .0025 ? 1 : 0);
+  const show = v => `${(+v).toFixed(digits)}${s.unit ? (s.unit === "°" ? "" : " ") + s.unit : ""}`;
+  const middle = v => typeof v === "number" ? v : v && v.uniform ? (v.uniform[0] + v.uniform[1]) / 2 : v && v.normal ? v.normal[0] : v && v.choice ? v.choice[0] : s.default ?? (s.low + s.high) / 2;
+  const draw = () => {
+    const v = read(), fixed = typeof v !== "object";
+    const mode = make("button", {textContent: fixed ? "Fixed" : "Random", className: fixed ? "" : "on", title: "Fixed value, or a new value for each athlete"});
+    mode.onclick = () => {
+      const m = middle(v), w = (s.high - s.low) * .15;
+      config[g][s.key] = fixed ? {uniform: [Math.max(s.low, m - w), Math.min(s.high, m + w)].map(x => +x.toFixed(4))} : +m.toFixed(4);
+      draw(); changed();
+    };
+    const line = make("div", {className: "value"});
+    if (fixed) {
+      const now = v ?? s.default ?? s.low, out = make("output", {textContent: show(now)});
+      const slide = make("input", {type: "range", min: s.low, max: s.high, step: s.step, value: now, ariaLabel: s.label});
+      slide.oninput = () => { config[g][s.key] = +slide.value; out.textContent = show(slide.value); changed(); };
+      line.append(slide, out);
+    } else if (v.choice) line.append(make("span", {textContent: "one of " + v.choice.map(show).join(", ")}));
+    else {
+      const ends = v.uniform ? v.uniform : [v.min ?? v.normal[0] - 2 * v.normal[1], v.max ?? v.normal[0] + 2 * v.normal[1]];
+      const inputs = ends.map((x, i) => make("input", {type: "number", min: s.low, max: s.high, step: s.step, value: x, ariaLabel: `${s.label}, ${i ? "highest" : "lowest"}`}));
+      inputs.forEach(i => i.onchange = () => { const [a, b] = inputs.map(x => +x.value); config[g][s.key] = {uniform: [Math.min(a, b), Math.max(a, b)]}; changed(); });
+      line.append("from", inputs[0], "to", inputs[1], s.unit);
+    }
+    box.replaceChildren(make("div", {className: "name"}, s.label, mode), line, ...(s.help ? [make("small", {textContent: s.help})] : []));
+  };
+  draw();
+  return box;
+}
+function choiceRow(g, s) {
+  const box = make("div", {className: "set"}), chips = make("div", {className: "chips"});
+  const chosen = () => { const v = config[g][s.key]; return v === undefined ? s.choices.slice(0, 1) : v && v.choice ? v.choice : [v]; };
+  s.choices.forEach(c => {
+    const b = make("button", {textContent: nice(c)});
+    const paint = () => { const on = chosen().includes(c); b.className = on ? "on" : ""; b.ariaPressed = on; };
+    b.onclick = () => {
+      let now = chosen().includes(c) ? chosen().filter(x => x !== c) : [...chosen(), c];
+      if (!now.length) now = [c];
+      config[g][s.key] = now.length === 1 ? now[0] : {choice: now};
+      chips.childNodes.forEach(x => x.paint()); changed();
+    };
+    b.paint = paint; paint(); chips.append(b);
+  });
+  box.append(make("div", {className: "name"}, s.label), chips, make("small", {textContent: "Several choices: one is drawn for each athlete"}));
+  return box;
+}
+let timer;
+const changed = () => { clearTimeout(timer); timer = setTimeout(preview, 700); };
+
+// ---- preview
+const canvas = $("view"), gl = canvas.getContext("webgl2", {antialias: true});
+let turn = .9, tilt = .12, zoom = 2.9, scene = null, busy = false, again = false;
+const program = (v, f) => {
+  const p = gl.createProgram();
+  for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const x = gl.createShader(t); gl.shaderSource(x, "#version 300 es\nprecision highp float;\n" + s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); gl.attachShader(p, x); }
+  gl.linkProgram(p); return p;
+};
+const solid = gl && program("in vec3 p;uniform mat4 m;out vec3 w;void main(){w=p;gl_Position=m*vec4(p,1.);}", "in vec3 w;out vec4 c;void main(){vec3 n=normalize(cross(dFdx(w),dFdy(w)));float l=.42+.5*max(0.,dot(n,normalize(vec3(.5,.8,.6))))+.18*max(0.,dot(n,normalize(vec3(-.7,.2,.3))));c=vec4(vec3(.86,.72,.62)*l,1.);}");
+const wire = gl && program("in vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}", "uniform vec3 k;out vec4 c;void main(){c=vec4(k,1.);}");
+const ringOf = (y, z, r) => { const o = []; for (let i = 0; i < 48; i++) for (const a of [i, i + 1]) o.push(0, y + r * Math.cos(a / 48 * 6.2832), z + r * Math.sin(a / 48 * 6.2832)); return o; };
+function bikeLines(h, i) {
+  const b = h.bottom_bracket, s = h.saddle, g = [0, (h.hands[0][1] + h.hands[1][1]) / 2, (h.hands[0][2] + h.hands[1][2]) / 2 - .08], a = h.crank_angle[i] * Math.PI / 180, l = [];
+  const line = (...p) => { for (let k = 0; k + 1 < p.length; k++) l.push(...p[k], ...p[k + 1]); };
+  l.push(...ringOf(.336, -.41, .336), ...ringOf(.336, .6, .336));
+  line([0, b, 0], [0, s[1] - .1, s[2]], [0, .336, -.41], [0, b, 0], [0, .72, g[2] - .12], [0, s[1] - .3, s[2] + .06]); line([0, .336, .6], [0, .72, g[2] - .12], g); line([-.2, g[1], g[2]], [.2, g[1], g[2]]);
+  for (const [x, t] of [[-.125, a], [.125, a + Math.PI]]) line([0, b, 0], [x * .6, b + h.crank * Math.cos(t), h.crank * Math.sin(t)], [x, b + h.crank * Math.cos(t), h.crank * Math.sin(t)]);
+  for (let k = -3; k <= 3; k++) { line([k * .4, 0, -1.2], [k * .4, 0, 1.2]); line([-1.2, 0, k * .4], [1.2, 0, k * .4]); }
+  return new Float32Array(l);
+}
+async function preview() {
+  if (busy) { again = true; return; }
+  busy = true; $("note").textContent = "Building the athlete…"; $("error").textContent = "";
+  try {
+    const data = await (await post("/api/preview", {config, seed: +$("seed").value})).arrayBuffer();
+    const n = new DataView(data).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n)));
+    const faces = new Uint32Array(data, 4 + n, h.faces * 3), points = new Float32Array(data, 4 + n + faces.byteLength);
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const index = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
+    const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    const lineVao = gl.createVertexArray(), lineBuffer = gl.createBuffer();
+    if (scene) { [scene.index, scene.buffer, scene.lineBuffer].forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(scene.vao); gl.deleteVertexArray(scene.lineVao); }
+    scene = {h, vao, index, buffer, lineVao, lineBuffer, turn: 60 / h.settings.motion.cadence * 1000};
+    const c = h.checks, f = h.settings;
+    $("facts").replaceChildren(...[`${c.height.toFixed(2)} m, BMI ${c.bmi.toFixed(0)}`, `Knee ${c.knee_flexion_min.toFixed(0)}° to ${c.knee_flexion_max.toFixed(0)}°`, `Trunk ${c.trunk_angle.toFixed(0)}°, elbow ${c.elbow_flexion.toFixed(0)}°`, `${f.motion.cadence.toFixed(0)} rpm, saddle ${(c.saddle_height * 100).toFixed(0)} cm (hips)`,
+      `${nice(f.look.scene)}, ${nice(f.look.outfit)}, hair ${nice(f.look.hair)}`].map(t => make("span", {textContent: t})), ...(c.valid ? [] : [make("strong", {textContent: "This body cannot hold these settings: feet or hands leave the bike"})]));
+  } catch (e) { fail(e); }
+  busy = false; $("note").textContent = "Drag to turn, wheel to zoom";
+  if (again) { again = false; preview(); }
+}
+function paint(time) {
+  requestAnimationFrame(paint);
+  if (!gl || !scene) return;
+  const r = devicePixelRatio || 1, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  const ca = Math.cos(turn), sa = Math.sin(turn), ct = Math.cos(tilt), st = Math.sin(tilt), q = 1.9, f = 0.1, n = 20, t = [0, .82, .05];
+  const X = [ca, 0, -sa], Z = [sa * ct, st, ca * ct], Y = [-sa * st, ct, -ca * st], d = v => v[0] * t[0] + v[1] * t[1] + v[2] * t[2], e = (n + f) / (f - n), g = 2 * n * f / (f - n), k = h / w;
+  const m = new Float32Array(16);
+  for (let i = 0; i < 3; i++) { m[i * 4] = q * k * X[i]; m[i * 4 + 1] = q * Y[i]; m[i * 4 + 2] = e * Z[i]; m[i * 4 + 3] = -Z[i]; }
+  m[12] = -q * k * d(X); m[13] = -q * d(Y); m[14] = e * (-d(Z) - zoom) + g; m[15] = d(Z) + zoom;
+  const s = scene, still = matchMedia("(prefers-reduced-motion:reduce)").matches, i = still ? 0 : Math.floor(time / s.turn * s.h.frames) % s.h.frames;
+  gl.useProgram(solid); gl.uniformMatrix4fv(gl.getUniformLocation(solid, "m"), false, m); gl.bindVertexArray(s.vao); gl.bindBuffer(gl.ARRAY_BUFFER, s.buffer);
+  const at = gl.getAttribLocation(solid, "p"); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 0, i * s.h.points * 12); gl.drawElements(gl.TRIANGLES, s.h.faces * 3, gl.UNSIGNED_INT, 0);
+  const lines = bikeLines(s.h, i); gl.useProgram(wire); gl.uniformMatrix4fv(gl.getUniformLocation(wire, "m"), false, m); gl.uniform3f(gl.getUniformLocation(wire, "k"), .35, .42, .5); gl.bindVertexArray(s.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, s.lineBuffer); gl.bufferData(gl.ARRAY_BUFFER, lines, gl.DYNAMIC_DRAW);
+  const al = gl.getAttribLocation(wire, "p"); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.LINES, 0, lines.length / 3);
+}
+canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); canvas.onpointermove = v => { turn -= v.movementX * .008; tilt = Math.max(-.1, Math.min(1.4, tilt + v.movementY * .006)); }; };
+canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = null; };
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(1.4, Math.min(7, zoom * Math.exp(e.deltaY * .001))); }, {passive: false});
+
+// ---- clips
+const words = {"video.mp4": "Video", "review.mp4": "Review video", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
+let drawn = "";
+async function clips() {
+  try {
+    const list = await (await fetch("/api/clips")).json(), key = list.map(c => c.name + c.step).join();
+    if (key !== drawn) {
+      drawn = key;
+      $("clips").replaceChildren(...list.map(c => {
+        const foot = make("div", {className: "foot"}, make("h2", {textContent: c.name})), card = make("div", {className: "clip"});
+        if (c.step === "done") {
+          card.append(make("video", {src: `/clips/${c.name}/review.mp4`, controls: true, loop: true, muted: true, preload: "metadata"}));
+          foot.append(make("small", {textContent: `Skeleton to body landmarks: ${c.landmark_error_mm.mean} mm on average`}), ...c.files.map(f => make("a", {href: `/clips/${c.name}/${f}`, download: `${c.name}_${f}`, textContent: words[f]})));
+        } else if (c.error) foot.append(make("span", {className: "error", textContent: c.error}));
+        else foot.append(make("progress", {max: 1, value: c.share, id: "p_" + c.name}), make("small", {textContent: c.step}));
+        card.append(foot); return card;
+      }));
+    }
+    list.forEach(c => { const p = $("p_" + c.name); if (p) p.value = c.share; });
+  } catch (e) { fail(new Error("Synthlete is not running any more. Start it again with: synthlete ui")); }
+}
+$("draw").onclick = () => { $("seed").value = Math.floor(Math.random() * 10000); preview(); };
+$("seed").onchange = preview;
+$("go").onclick = async () => { try { $("error").textContent = ""; await post("/api/generate", {config, seed: +$("seed").value, count: +$("count").value, quality: $("quality").value}); clips(); } catch (e) { fail(e); } };
+$("yaml").onclick = async () => { try { const text = await (await post("/api/yaml", {config})).text(); make("a", {href: URL.createObjectURL(new Blob([text])), download: "my_settings.yaml"}).click(); } catch (e) { fail(e); } };
+(async () => {
+  const d = await (await fetch("/api/settings")).json();
+  config = d.config; groups = d.groups;
+  $("settings").append(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1}, make("summary", {textContent: g.title})); box.append(...g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s))); return box; }));
+  if (!gl) fail(new Error("This browser has no WebGL2: the preview stays empty, videos still work.")); else { requestAnimationFrame(paint); preview(); }
+  clips(); setInterval(clips, 1500);
+})().catch(fail);
+</script>
+</body>
+</html>

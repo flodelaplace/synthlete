@@ -45,6 +45,50 @@ class MHRBody:
         c = self.model.character_torch
         return c.joint_parameters_to_skeleton_state(c.model_parameters_to_joint_parameters(full))[..., :3] * .01
 
+    def bones(self, params: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Rotation (batch, 127, 3, 3) and position (batch, 127, 3) of every bone."""
+        full = torch.nn.functional.pad(params, (0, self.n_all - params.shape[1]))
+        c = self.model.character_torch
+        state = c.joint_parameters_to_skeleton_state(c.model_parameters_to_joint_parameters(full))
+        x, y, z, w = torch.nn.functional.normalize(state[..., 3:7], dim=-1).unbind(-1)
+        r = torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z),
+                         2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)
+        return r.reshape(*x.shape, 3, 3), state[..., :3] * .01
+
+    @torch.no_grad()
+    def hinge_axes(self, rest: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Axis (3,) of the knees and ankles of the standing body, found by bending each of them a little."""
+        out, r0 = {}, self.bones(rest[None])[0][0]
+        for side in "rl":
+            for name, bend, above, below in (("knee", "knee_bend", "upleg", "lowleg"), ("ankle", "foot_bend", "lowleg", "talocrural")):
+                p = rest.clone()
+                p[self.index(f"{side}_{bend}")] += .3
+                r = self.bones(p[None])[0][0]
+                i, j = self.joints.index(f"{side}_{above}"), self.joints.index(f"{side}_{below}")
+                turn = r[j] @ r0[j].T @ (r[i] @ r0[i].T).T
+                axis = torch.stack([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]])
+                out[f"{name}_{side}"] = axis / axis.norm()
+        return out
+
+    @torch.no_grad()
+    def bone_landmarks(self, params: torch.Tensor, rest: torch.Tensor, identity: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Anatomical landmarks carried by the bones, as they sit on the standing body."""
+        from ..truth.landmarks import BONES, CENTRES, MHR_LOD1
+        skin = self.vertices(rest[None], identity)[0]
+        r0, p0 = self.bones(rest[None])
+        r, p = self.bones(params)
+        out = {}
+        for name, vertex in MHR_LOD1.items():
+            j = self.joints.index(BONES[name])
+            out[name] = p[:, j] + torch.einsum("bij,j->bi", r[:, j], r0[0, j].T @ (skin[vertex] - p0[0, j]))
+        for name, joint in CENTRES.items():
+            out[name] = p[:, self.joints.index(joint)]
+        # three points of the skull. OpenSim models carry the head on the trunk; these let a picture of the skull nod
+        j = self.joints.index("c_head")
+        for i, offset in enumerate(torch.eye(3) * .1):
+            out[f"HEAD{i}"] = p[:, j] + torch.einsum("bij,j->bi", r[:, j], r0[0, j].T @ offset.to(p))
+        return out
+
     @torch.no_grad()
     def vertices(self, params: torch.Tensor, identity: torch.Tensor, batch: int = 32) -> torch.Tensor:
         return torch.cat([self.model(identity, p, None)[0] for p in params.split(batch)]) * .01
@@ -61,12 +105,17 @@ class MHRBody:
 
     reference_height = 1.75
 
-    def random_shape(self, rng: np.random.Generator, spread: float = 1.0, bmi: float | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-        """Segment lengths (as model parameters) and identity coefficients of a new person."""
+    def random_shape(self, rng: np.random.Generator, spread: float = 1.0, bmi: float | None = None, figure: float | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+        """Segment lengths (as model parameters) and identity coefficients of a new person.
+
+        figure: -1 = typical man (wide shoulders, narrow hips), +1 = typical woman, in between = in between.
+        """
         p = np.zeros(N_MODEL)
         for name, sd in _SPREAD.items():
             p[self.names.index(name)] = 10 * spread * sd * np.clip(rng.standard_normal(), -2, 2)      # 1 unit = 10 cm
         identity = self.tensor(spread * .8 * np.clip(rng.standard_normal(N_IDENTITY), -2, 2))[None]
+        if figure is not None:                    # the second coefficient carries the shape of shoulders, chest and hips
+            identity[0, 1] = 1.7 * figure
         params = self.tensor(p)
         if bmi is not None:                       # the first coefficient carries nearly all the build
             low, high = -2.6, 2.6

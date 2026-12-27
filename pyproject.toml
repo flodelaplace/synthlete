@@ -17,6 +17,8 @@ generate = [
   "bpy==5.3.1; python_version == '3.13'",
   "opensim==4.6; python_version == '3.13'",
   "mhr==1.2.2; python_version == '3.13'",
+  "matplotlib>=3.9",
+  "imageio-ffmpeg>=0.6",
 ]
 dev = ["pytest>=8"]
 

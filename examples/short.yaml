@@ -1,0 +1,7 @@
+# Half a second, to check an installation.
+sport: cycling
+body: {height: 1.70, bmi: 22, figure: 1}
+bike: {knee_flexion_min: 32, trunk_angle: 42, elbow_flexion: 25, colour: red}
+motion: {cadence: 90, duration: 0.5}
+camera: {azimuth: 62, side: right, type: handheld, fps: 25}
+look: {skin: light, outfit: white, scene: studio, hair: ponytail, hair_colour: brown}

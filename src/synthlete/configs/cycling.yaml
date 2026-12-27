@@ -3,12 +3,13 @@ sport: cycling
 body:
   height: {uniform: [1.55, 1.95]}
   bmi: {normal: [23, 2.8], min: 18, max: 33}
+  figure: {uniform: [-1, 1]}   # -1 = typical man, 1 = typical woman
   shape_spread: 1.0            # 0 = average body, 1 = natural variety
 bike:
   crank_length: {choice: [0.165, 0.170, 0.1725, 0.175]}
   knee_flexion_min: {uniform: [22, 42]}   # straightest knee of the turn, sets the saddle height
-  trunk_angle: {uniform: [25, 58]}           # from horizontal
-  elbow_flexion: {uniform: [5, 85]}
+  trunk_angle: {uniform: [28, 52]}           # from horizontal
+  elbow_flexion: {uniform: [8, 55]}
   toe_out: {uniform: [0, 12]}
   colour: {choice: [black, white, red, blue, green]}
 motion:
@@ -28,9 +29,13 @@ camera:
   azimuth: {uniform: [45, 75]}               # 90 = side view, 0 = front view
   side: {choice: [left, right]}
   height: {uniform: [0.8, 1.35]}
+  distance: {uniform: [2.8, 3.8]}
+  field_of_view: {uniform: [56, 68]}         # degrees, across the picture
   fps: {choice: [30, 60]}
-  handheld: {choice: [false, true]}
+  type: {choice: [tripod, handheld, car, roadside, drone]}   # the last three need the road scene, elsewhere: handheld
 look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
-  scene: {choice: [studio, clinic, road]}
+  scene: {choice: [studio, clinic, gym, home, workshop, road]}
+  hair: {choice: [bald, shaved, short, bob, ponytail, bun, long]}
+  hair_colour: {choice: [black, brown, blond, red, grey]}
