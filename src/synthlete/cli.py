@@ -14,12 +14,14 @@ from . import __version__, assets, doctor, generate, params, score
 
 def _draws(a):
     """(name, seed, settings, caption) of every clip asked for."""
+    from .ui.describe import check
     config = params.load(a.config)
     for text in a.sweep or []:
         path, values = params.parse_values(text)
         config = params.set_value(config, path, {"each": values})
     if getattr(a, "cameras", None):
         config["cameras"] = {"count": a.cameras, "desync": getattr(a, "desync", 0.)}
+    check(config)
     n = a.n or (1 if a.sweep or params.grid(config) else a.default_n)
     return [(name, a.seed * 100003 + i, settings, caption) for name, i, settings, caption in params.batch(config, n, a.seed)]
 

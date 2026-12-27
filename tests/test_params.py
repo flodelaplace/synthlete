@@ -45,3 +45,14 @@ def test_bad_values_are_refused(bad):
 def test_typo_in_path_is_refused():
     with pytest.raises(KeyError):
         params.sweep(params.load("cycling"), "motion.cadense", [80])
+
+
+def test_typos_are_refused():
+    from synthlete.ui.describe import check
+    for sport in params.sports():
+        check(params.load(sport))
+        check(params.sample(params.load(sport), 5, 2))
+    for bad, words in (({"look": {"outfit": "blue"}}, "long_sleeves"), ({"look": {"skn": "dark"}}, "look.skin"), ({"camera": {"type": {"choice": ["tripod", "rocket"]}}}, "rocket"),
+                       ({"look": {"hair": {"each": ["bob", "mohawk"]}}}, "mohawk"), ({"look": "track"}, "several settings"), ({"motion": {"bounc": 1}}, "motion.bounce")):
+        with pytest.raises(ValueError, match=words):
+            check(bad)

@@ -85,6 +85,28 @@ NOT_FOR = {"cycling": {("look", "treadmill"), ("motion", "foot_strike"), ("look"
 GROUPS = {"body": "Body", "bike": "Position on the bike", "motion": "Movement", "camera": "Camera", "look": "Look"}
 
 
+def check(settings: dict) -> dict:
+    """Refuse a setting or a choice that does not exist, so a typo never goes unnoticed. Takes a config or one draw of it."""
+    import difflib
+    from ..motion import defaults
+    known = {place for sport in SETTINGS.values() for place in sport} | set(CHOICES)
+    known |= {(g, k) for sport in (defaults.CYCLING, defaults.RUNNING) for g, rows in sport.items() if isinstance(rows, dict) for k in rows}
+    for g in GROUPS:
+        rows = settings.get(g) or {}
+        if not isinstance(rows, dict):
+            raise ValueError(f"{g} holds several settings, for example {g}: {{{next(k for group, k in known if group == g)}: ...}}")
+        for k, value in rows.items():
+            if (g, k) not in known:
+                near = difflib.get_close_matches(k, [key for group, key in known if group == g], 1)
+                raise ValueError(f"unknown setting: {g}.{k}" + (f". Did you mean {g}.{near[0]}?" if near else ""))
+            if (g, k) in CHOICES and k != "fps":
+                values = next((value[w] for w in ("choice", "each") if w in value), []) if isinstance(value, dict) else [value]
+                for v in values:
+                    if v not in CHOICES[g, k][1]:
+                        raise ValueError(f"{g}.{k} is one of {', '.join(str(c).lower() if isinstance(c, bool) else c for c in CHOICES[g, k][1])}, not {v}")
+    return settings
+
+
 def page_settings(sport: str = "cycling") -> list[dict]:
     from ..motion import defaults
     values = getattr(defaults, sport.upper())

@@ -133,6 +133,8 @@ def _body(folder: Path, device: str):
 def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", assets=None, device: str = "cpu") -> dict:
     """Everything except the pictures."""
     from .motion import movement
+    from .ui.describe import check
+    check(settings)
     folder, assets = Path(folder), Path(assets or asset_folder())
     folder.mkdir(parents=True, exist_ok=True)
     sport = settings.get("sport", "cycling")
