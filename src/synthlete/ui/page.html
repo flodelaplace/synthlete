@@ -304,7 +304,7 @@ $("yaml").onclick = async () => { try { const text = await (await post("/api/yam
 async function begin(sport) {
   const d = await (await fetch("/api/settings" + (sport ? "?sport=" + sport : ""))).json();
   config = d.config; groups = d.groups;
-  $("sports").replaceChildren(...d.sports.map(s => { const on = s === config.sport, b = make("button", {textContent: s[0].toUpperCase() + s.slice(1), className: on ? "on" : "", ariaPressed: on}); b.onclick = () => begin(s).catch(fail); return b; }));
+  $("sports").replaceChildren(...d.sports.map(s => { const on = s === d.chosen, b = make("button", {textContent: nice(s)[0].toUpperCase() + nice(s).slice(1), className: on ? "on" : "", ariaPressed: on}); b.onclick = () => begin(s).catch(fail); return b; }));
   $("settings").replaceChildren(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const rows = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); if (g.group === "camera") box.append(camerasBox(rows.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...rows); return box; }));
   total();
   if (sport) preview();

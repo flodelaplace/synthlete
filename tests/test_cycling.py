@@ -104,3 +104,38 @@ def test_figure(body):
         near = np.abs(v[:, 1] - hip) < .03
         ratio.append(np.ptp(v[near & (np.abs(v[:, 0]) < .3)][:, 0]))
     assert ratio[1] > ratio[0] + .01
+
+
+def drawn(name, index, **motion):
+    p = params.sample(params.load(name), 11, index)
+    p["motion"].update(duration=2, **motion)
+    p["camera"]["fps"] = 30
+    return p
+
+
+@pytest.mark.parametrize("index", range(4))
+def test_time_trial_position(body, index):
+    p = drawn("cycling_aero", index)
+    clip = cycling.ride(body, p, seed=index)
+    c = clip["checks"]
+    assert c["valid"] and c["trunk_angle"] == pytest.approx(p["bike"]["trunk_angle"], abs=2.5)
+    assert c["elbow_flexion"] == pytest.approx(p["bike"]["elbow_flexion"], abs=5)      # it also depends on where the pads are
+    elbows = clip["joints"][:, [clip["joint_names"].index(f"{s}_lowarm") for s in "lr"]]
+    assert np.abs(elbows - elbows.mean(0)).max() < .008                      # they stay on the pads
+
+
+@pytest.mark.parametrize("index", range(4))
+def test_out_of_the_saddle(body, index):
+    p = drawn("cycling_standing", index)
+    p["look"]["scene"] = "road"
+    clip = cycling.ride(body, p, seed=index)
+    hips = clip["joints"][:, [clip["joint_names"].index(f"{s}_upleg") for s in "lr"]].mean(1)
+    assert clip["checks"]["valid"] and hips[:, 2].min() > clip["saddle"][2] + .05
+    assert np.degrees(np.abs(clip["bike_lean"]).max()) == pytest.approx(p["motion"]["bike_lean"], rel=.4)
+    p["look"]["scene"] = "gym"
+    assert np.abs(cycling.ride(body, p, seed=index)["bike_lean"]).max() == 0      # a home trainer does not lean
+
+
+def test_nobody_stands_on_the_pads(body):
+    with pytest.raises(ValueError):
+        cycling.ride(body, drawn("cycling_aero", 0, standing=True), seed=0)

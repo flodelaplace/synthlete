@@ -1,0 +1,14 @@
+# Time trial position: forearms on the pads. Everything that is not here comes from cycling.yaml.
+based_on: cycling
+bike:
+  position: aero
+  trunk_angle: {uniform: [8, 22]}
+  elbow_flexion: {uniform: [80, 100]}
+  saddle_setback: {uniform: [0.10, 0.17]}
+  hand_width: {uniform: [0.08, 0.16]}        # between the hands
+  pad_width: {uniform: [0.18, 0.27]}         # between the elbows
+  forearm_tilt: {uniform: [2, 25]}           # hands higher than the elbows
+motion:
+  cadence: {uniform: [75, 105]}
+  gaze: {uniform: [-30, -5]}
+  pelvis_rock: {uniform: [0.5, 2.5]}

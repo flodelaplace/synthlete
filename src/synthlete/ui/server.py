@@ -131,7 +131,7 @@ def handler(studio: Studio, port: int, config: str = "cycling"):
                 if asked and asked not in params.sports():
                     return self.json({"error": "unknown sport"}, 404)
                 shown = start(asked or config)
-                return self.json({"groups": page_settings(shown.get("sport", "cycling")), "config": shown, "sports": params.sports()})
+                return self.json({"groups": page_settings(shown.get("sport", "cycling")), "config": shown, "sports": params.sports(), "chosen": asked or shown.get("sport", "cycling")})
             if path == "/api/clips":
                 return self.json(studio.clips())
             parts = path.strip("/").split("/")

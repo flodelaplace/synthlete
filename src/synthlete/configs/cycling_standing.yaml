@@ -1,0 +1,15 @@
+# Out of the saddle. Everything that is not here comes from cycling.yaml.
+based_on: cycling
+motion:
+  standing: true
+  cadence: {uniform: [50, 85]}
+  standing_trunk: {uniform: [42, 56]}
+  standing_forward: {uniform: [0.12, 0.21]}
+  standing_knee: {uniform: [10, 22]}
+  bike_lean: {uniform: [2, 9]}               # on the road only: a home trainer does not lean
+  hip_sway: {uniform: [0.01, 0.035]}
+  hip_bounce: {uniform: [0.008, 0.025]}
+  toe_down: {uniform: [18, 34]}
+  pelvis_rock: {uniform: [2, 6]}
+look:
+  scene: {choice: [road, road, studio, gym]}

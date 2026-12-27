@@ -8,10 +8,12 @@ CYCLING = {
     ("body", "shape_spread"): ("Variety of proportions", "", 0, 2, .1, "0 = average body, 1 = natural differences in limb length and width"),
     ("bike", "crank_length"): ("Crank length", "m", .150, .185, .0025, ""),
     ("bike", "knee_flexion_min"): ("Knee at full extension", "°", 15, 55, 1, "Sets the saddle height: a small angle is a high saddle"),
-    ("bike", "trunk_angle"): ("Trunk angle", "°", 20, 65, 1, "From horizontal"),
-    ("bike", "elbow_flexion"): ("Elbow flexion", "°", 3, 90, 1, ""),
+    ("bike", "trunk_angle"): ("Trunk angle", "°", 5, 65, 1, "From horizontal. Usual values: 28 to 52 on the hoods, 8 to 22 on the pads"),
+    ("bike", "elbow_flexion"): ("Elbow flexion", "°", 3, 110, 1, "Usual values: 8 to 55 on the hoods, 80 to 100 on the pads"),
     ("bike", "saddle_setback"): ("Saddle setback", "m", .10, .30, .005, "Hips behind the bottom bracket"),
-    ("bike", "hand_width"): ("Bar width", "m", .30, .48, .01, ""),
+    ("bike", "hand_width"): ("Between the hands", "m", .06, .48, .01, "Usual values: 0.36 to 0.44 on the hoods, 0.08 to 0.16 on the pads"),
+    ("bike", "pad_width"): ("Between the elbows", "m", .14, .34, .01, "Aero position only"),
+    ("bike", "forearm_tilt"): ("Forearm tilt", "°", -5, 35, 1, "Aero position only. Hands higher than the elbows"),
     ("bike", "toe_out"): ("Toes outwards", "°", -5, 20, 1, ""),
     ("motion", "cadence"): ("Cadence", "rpm", 45, 125, 1, ""),
     ("motion", "ankle_range"): ("Ankle movement", "°", 5, 45, 1, "Total movement during a turn"),
@@ -21,6 +23,12 @@ CYCLING = {
     ("motion", "knee_sway"): ("Knee sway", "m", 0, .04, .002, "Sideways movement during a turn"),
     ("motion", "knee_sway_phase"): ("Knee sway timing", "°", 0, 360, 10, "Crank angle where the knee is the furthest out"),
     ("motion", "pelvis_rock"): ("Pelvis rocking", "°", 0, 8, .5, "Each way"),
+    ("motion", "standing_trunk"): ("Standing: trunk angle", "°", 35, 65, 1, "From horizontal"),
+    ("motion", "standing_forward"): ("Standing: hips forward", "m", .08, .26, .01, "Ahead of their place on the saddle"),
+    ("motion", "standing_knee"): ("Standing: straightest knee", "°", 8, 35, 1, ""),
+    ("motion", "bike_lean"): ("Standing: bike lean", "°", 0, 14, .5, "Each way, on the road only: a home trainer does not lean"),
+    ("motion", "hip_sway"): ("Standing: hip sway", "m", 0, .05, .005, "Over the pushing leg, each way"),
+    ("motion", "hip_bounce"): ("Standing: hip rise", "m", 0, .035, .002, "Each way, twice a turn"),
     ("motion", "gaze"): ("Gaze", "°", -60, 10, 5, "0 = straight ahead, negative = down"),
     ("motion", "asymmetry"): ("Left / right difference", "", 0, 3, .1, "1 = natural"),
     ("motion", "cycle_variability"): ("Turn to turn variation", "", 0, 3, .1, "1 = natural"),
@@ -79,9 +87,11 @@ CHOICES = {
     ("look", "lens"): ("Lens colour", ["smoke", "orange", "blue", "green", "pink"]),
     ("look", "helmet"): ("Helmet", [True, False]),
     ("look", "helmet_colour"): ("Helmet colour", ["black", "white", "red", "blue", "green"]),
+    ("bike", "position"): ("Hands", ["road", "aero"]),
+    ("motion", "standing"): ("Out of the saddle", [False, True]),
     ("bike", "colour"): ("Bike colour", ["black", "white", "red", "blue", "green"]),
 }
-NOT_FOR = {"cycling": {("look", "treadmill"), ("motion", "foot_strike"), ("look", "shoes")}, "running": {("look", "helmet"), ("look", "helmet_colour"), ("bike", "colour")}}
+NOT_FOR = {"cycling": {("look", "treadmill"), ("motion", "foot_strike"), ("look", "shoes")}, "running": {("look", "helmet"), ("look", "helmet_colour"), ("bike", "colour"), ("bike", "position"), ("motion", "standing")}}
 GROUPS = {"body": "Body", "bike": "Position on the bike", "motion": "Movement", "camera": "Camera", "look": "Look"}
 
 

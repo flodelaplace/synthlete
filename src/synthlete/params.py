@@ -113,13 +113,14 @@ def batch(config: dict, n: int = 1, seed: int = 0):
     crossed = grid(config)
     for i in range(n):
         base = sample(config, seed, i)
+        kind = config["sport"] + "_aero" * (base.get("bike", {}).get("position") == "aero") + "_standing" * bool(base.get("motion", {}).get("standing"))
         for j, values in enumerate(itertools.product(*crossed.values())):
             settings = base
             for path, value in zip(crossed, values):
                 settings = set_value(settings, path, value)
             what = [f"{path.split('.')[-1]} {value}" for path, value in zip(crossed, values)]
             short = "_".join(re.sub(r"[^A-Za-z0-9-]+", "_", w) for w in what) if len(what) < 3 else f"v{j:03d}"
-            yield f"{config['sport']}_{seed}_{i:04d}" + (f"_{short}" if what else ""), i, settings, ", ".join(w.replace("_", " ") for w in what)
+            yield f"{kind}_{seed}_{i:04d}" + (f"_{short}" if what else ""), i, settings, ", ".join(w.replace("_", " ") for w in what)
 
 
 def parse_values(text: str) -> tuple[str, list]:
@@ -148,7 +149,16 @@ def load(name_or_path: str) -> dict:
     config = yaml.safe_load(text)
     if not isinstance(config, dict):
         raise ValueError(f"{name_or_path}: not a valid config")
+    if "based_on" in config:                                          # only what changes is written
+        config = _over(load(config.pop("based_on")), config)
     return config
+
+
+def _over(base: dict, changes: dict) -> dict:
+    out = dict(base)
+    for k, v in changes.items():
+        out[k] = _over(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) and not _is_draw(v) and not _is_draw(out[k]) else v
+    return out
 
 
 def sports() -> list[str]:

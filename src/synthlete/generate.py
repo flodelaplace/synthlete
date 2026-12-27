@@ -215,7 +215,7 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     heel = {c: clip["joint_names"].index(f"{c}_subtalar") for c in "lr"}
     foot = lambda j, c: j[..., ball[c], :] - j[..., heel[c], :]
     pitch = np.stack([-np.arctan2(foot(clip["joints"], c)[:, 1], foot(clip["joints"], c)[:, 2]) + np.arctan2(foot(clip["rest_joints"], c)[1], foot(clip["rest_joints"], c)[2]) for c in "lr"], 1)
-    np.savez(folder / "clip.npz", **clothes, **extra, **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle") if k in clip},
+    np.savez(folder / "clip.npz", **clothes, **extra, **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle", "saddle_top", "elbows", "bike_lean") if k in clip},
              faces=clip["faces"], joint_names=clip["joint_names"], pedal_pitch=pitch.astype(np.float32))
     info = {"sport": sport, "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": look | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
             "checks": clip["checks"], "bottom_bracket": getattr(module, "BB_HEIGHT", None), "speed": speed, **more, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},

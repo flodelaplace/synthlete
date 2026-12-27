@@ -637,7 +637,8 @@ class Bike:
     RADIUS, REAR, FRONT = .336, np.array([0, .336, -.410]), np.array([0, .336, .585])
 
     def __init__(self, z, clip, trainer):
-        b = clip["settings"]["bike"]
+        b, before = clip["settings"]["bike"], set(bpy.data.objects)
+        self.aero = b.get("position") == "aero"
         self.crank, self.bb = b["crank_length"], np.array([0, clip["bottom_bracket"], 0.])
         self.pedal_width, self.trainer = b["pedal_width"], trainer
         paint = material("paint", PAINT.get(clip["look"].get("bike_colour", "black"), PAINT["black"]), .28, coat=.8)
@@ -648,7 +649,7 @@ class Bike:
         rest, joints = z["rest"].astype(float), dict(zip([str(n) for n in z["joint_names"]], z["rest_joints"].astype(float)))
         hip = (joints["l_upleg"] + joints["r_upleg"]) / 2
         seat = (np.abs(rest[:, 0]) < .075) & (np.abs(rest[:, 0]) > .02) & (rest[:, 1] > hip[1] - .14) & (rest[:, 1] < hip[1] + .02) & (rest[:, 2] < hip[2])
-        height = float(np.median(z["vertices"][:, seat, 1].min(1))) + .010
+        height = (float(z["saddle_top"][0]) if clip["settings"]["motion"].get("standing") else float(np.median(z["vertices"][:, seat, 1].min(1)))) + .010
         back = float(z["saddle"][2])
         nose, tail = back + .165, back - .105
         length = np.linspace(0, 1, 15)
@@ -673,6 +674,10 @@ class Bike:
         half = float(np.mean([abs(h[0]) for h in hood.values()]))
         mean = np.mean(list(hood.values()), 0)
         bar = np.array([0, mean[1] + .004, mean[2] - .082])
+        if self.aero:                                         # a low bar under the elbows
+            elbows = z["elbows"].astype(float)
+            pads = {s: elbows[i] - [0, .052, -.035] for i, s in enumerate((1, -1))}
+            bar = np.array([0, elbows[:, 1].mean() - .135, elbows[:, 2].mean() + .075])
         steer = np.array([0, math.sin(math.radians(73)), -math.cos(math.radians(73))])
         stem = np.array([0, bar[1] - .012, bar[2] - .10])
         crown = stem - steer * (stem[1] - self.fork_y) / steer[1]
@@ -690,13 +695,23 @@ class Bike:
             tube([crown + [s * .012, .004, 0], crown + [s * .038, -.03, .002], self.FRONT + [s * .050, 0, 0]], [.017, .015, .008], paint, smooth=True)
         # bar and stem, from the hands
         points = []
-        for s in (-1, 1):
+        if self.aero:
+            for i, s in enumerate((1, -1)):
+                grip, pad = knuckles[i], pads[s]
+                box(pad - [0, .010, 0], (.085, .014, .105), rubber, "pad", .006)
+                tube([[s * .055, bar[1], bar[2]], [s * .06, .5 * (bar[1] + pad[1]), pad[2]], pad - [0, .016, 0]], .011, carbon, smooth=True)
+                way = (grip - pad) * [0, 1, 1]
+                way /= np.linalg.norm(way)
+                tube([pad + [0, -.024, -.03], pad + [s * -.012, -.024, .06], grip * [1, 0, 0] + (pad + [0, -.020, 0]) * [0, 1, 1] + way * .20, grip - way * .02, grip + way * .055], [.011, .011, .011, .012, .012], carbon, smooth=True)
+                points.append([[s * .02, bar[1], bar[2]], [s * .10, bar[1], bar[2] + .012], [s * .185, bar[1] - .004, bar[2] + .035], [s * .205, bar[1] - .010, bar[2] + .10], [s * .205, bar[1] - .004, bar[2] + .175]])
+                tube([points[-1][3], points[-1][4]], .0165, rubber)
+        for s in (-1, 1) if not self.aero else ():
             shape = [[s * half, bar[1], bar[2] + .020], [s * half, bar[1] - .004, bar[2] + .062], [s * half, bar[1] - .045, bar[2] + .088], [s * half, bar[1] - .100, bar[2] + .060], [s * half, bar[1] - .128, bar[2] + .010], [s * half, bar[1] - .132, bar[2] - .045]]
             points.append([[s * half * .3, bar[1], bar[2]], [s * half * .82, bar[1], bar[2]], [s * half, bar[1], bar[2]], *shape])
             h = np.array([s * half, 0, 0]) + hood[s] * [0, 1, 1]
             tube([[s * half, bar[1] - .002, bar[2] + .045], h - along * .01, h + along * .045, h + along * .066 + [0, .022, 0]], [.017, .0175, .017, .013], rubber, smooth=True)
             tube([h + along * .055, h + along * .078 + [0, -.05, 0], h + along * .06 + [0, -.115, -.012]], [.007, .006, .005], carbon, smooth=True)
-        tube(points[0][::-1] + points[1], .0148, rubber, "bar", smooth=True)
+        tube(points[0][::-1] + points[1], .0148, carbon if self.aero else rubber, "bar", smooth=True)
         stem = crown + steer * max((stem[1] - self.fork_y) / steer[1], .12)
         tube([head_top, stem + steer * .018], .0185, carbon)
         tube([stem, bar], [.0165, .0165], carbon)
@@ -727,16 +742,18 @@ class Bike:
                 tube([[-.33, .02, self.REAR[2] + dz], [.33, .02, self.REAR[2] + dz]], .018, dark)
             tube([[-.07, .045, self.REAR[2] - .30], [.07, .045, self.REAR[2] - .30]], .032, metal)
             box((0, .0, .585), (.12, .012, .30), dark, "block", .004)
+        moving = set(self.turning) | set(self.pedals.values()) | {o for _, _, parts in self.wheels for o in parts}
+        self.still = [(o, o.matrix_world.copy()) for o in set(bpy.data.objects) - before - moving]
 
     def wheel(self, centre, rear):
         parts = [tube(ring([0, 0, 0], self.RADIUS - .0125), .0125, self.rubber, closed=True), tube([[-.055, 0, 0], [.055, 0, 0]], .016 if rear else .012, self.carbon)]
-        r = np.array([self.RADIUS - .024, self.RADIUS - .035, self.RADIUS - .068])                       # deep rim
+        r = np.array([self.RADIUS - .024, self.RADIUS - .035, self.RADIUS - .068 if not self.aero else .03 if rear else self.RADIUS - .10])          # deep rim, or a disc
         a = np.linspace(0, 2 * np.pi, 73)[:-1]
         profile = [(r[0], .010), (r[1], .0125), (r[2], .002), (r[2], -.002), (r[1], -.0125), (r[0], -.010)]
         rows = np.concatenate([np.stack([np.full(72, x), q * np.cos(a), q * np.sin(a)], 1) for q, x in profile])
         m = len(profile)
         parts.append(mesh_object("rim", rows, [(72 * i + k, 72 * i + (k + 1) % 72, 72 * ((i + 1) % m) + (k + 1) % 72, 72 * ((i + 1) % m) + k) for i in range(m) for k in range(72)], self.carbon))
-        for k in range(20):
+        for k in range(0 if self.aero and rear else 20):
             t, s = 2 * np.pi * k / 20, 1 if k % 2 else -1
             hub = np.array([s * .025, .018 * math.cos(t + .8 * s), .018 * math.sin(t + .8 * s)])
             parts.append(tube([hub, [0, (r[2]) * math.cos(t), r[2] * math.sin(t)]], .0011, self.metal))
@@ -746,18 +763,23 @@ class Bike:
             o.matrix_world = Matrix.Translation(to_blender(centre))
         return centre, rear, parts
 
-    def frame(self, crank_deg, pitch, travelled):
+    def frame(self, crank_deg, pitch, travelled, lean=0.):
+        c, s = math.cos(lean), math.sin(lean)
+        over = pose(np.array([[c, s, 0], [-s, c, 0], [0, 0, 1.]]), np.zeros(3))          # around the line where the wheels touch the ground
+        if lean:
+            for o, place in self.still:
+                o.matrix_world = over @ place
         turn = lambda a: np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
         a = math.radians(crank_deg)
         for o in self.turning:
-            o.matrix_world = pose(turn(a), self.bb)
+            o.matrix_world = over @ pose(turn(a), self.bb)
         for s, o in self.pedals.items():
             t = a if s < 0 else a + math.pi
-            o.matrix_world = pose(turn(pitch[s]), self.bb + [0, self.crank * math.cos(t), self.crank * math.sin(t)])
+            o.matrix_world = over @ pose(turn(pitch[s]), self.bb + [0, self.crank * math.cos(t), self.crank * math.sin(t)])
         for centre, rear, parts in self.wheels:
             angle = 2.6 * a if self.trainer and rear else travelled / self.RADIUS
             for o in parts:
-                o.matrix_world = pose(turn(angle), centre)
+                o.matrix_world = over @ pose(turn(angle), centre)
 
 
 def textured(name, scale, noise_scale, dark, light, rough=.8):
@@ -1273,7 +1295,7 @@ def main(folder, xray=False, frames=None):
     for i in frames if frames is not None else range(clip["pictures"]):
         for delay, together in groups.items():
             at = i + delay * clip["fps"]                       # picture number on the common clock, not always whole
-            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch") if k in z}
+            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch", "bike_lean") if k in z}
             athlete.frame(now["vertices"].astype(float))
             travelled = speed * at / clip["fps"]
             if clothes:
@@ -1281,7 +1303,7 @@ def main(folder, xray=False, frames=None):
             if bones:
                 bones.frame(i)
             if bike:
-                bike.frame(float(now["crank_angle"]), {-1: float(now["pedal_pitch"][1]), 1: float(now["pedal_pitch"][0])}, travelled)
+                bike.frame(float(now["crank_angle"]), {-1: float(now["pedal_pitch"][1]), 1: float(now["pedal_pitch"][0])}, travelled, float(now.get("bike_lean", 0.)))
             scenery.frame(travelled)
             for c in together:
                 if several:

@@ -3,7 +3,10 @@
 CYCLING = {
     "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0, "figure": 0.},
     "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
-             "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.},
+             "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.,
+             "position": "road",        # road: hands on the hoods. aero: forearms on the pads of a time trial bike
+             "pad_width": .22,          # aero: between the elbows, m
+             "forearm_tilt": 12.},      # aero: hands higher than the elbows, degrees
     "motion": {
         "cadence": 88., "duration": 8., "gaze": -20.,
         "ankle_range": 24.,        # total ankle movement during a turn, degrees
@@ -15,10 +18,21 @@ CYCLING = {
         "pelvis_rock": 2.,         # the pelvis tips from side to side by this much each way, degrees
         "asymmetry": 1.0,          # 0 = both legs alike, 1 = natural left/right differences
         "cycle_variability": 1.0,  # 0 = every turn identical, 1 = natural
+        "standing": False,         # out of the saddle
+        "standing_trunk": 48.,     # standing: trunk angle from horizontal, degrees
+        "standing_forward": .17,   # standing: the hips move ahead of their place on the saddle by this much, m
+        "standing_knee": 14.,      # standing: straightest knee of the turn, degrees
+        "bike_lean": 6.,           # standing on the road: the bike leans to each side by this much, degrees. A home trainer does not lean
+        "hip_sway": .025,          # standing: the hips move over the pushing leg by this much each way, m
+        "hip_bounce": .018,        # standing: the hips rise and fall twice a turn by this much each way, m
         "fatigue": 0.,             # slow drift until the end of the clip: heels drop, knees open, pelvis rocks more
     },
     "camera": {"fps": 30},
 }
+
+# what changes when the forearms are on the pads. A value given by the user always wins
+AERO = {"bike": {"trunk_angle": 14., "elbow_flexion": 92., "saddle_setback": .13, "hand_width": .12}, "motion": {"gaze": -12.}}
+STANDING = {"motion": {"cadence": 68., "toe_down": 26., "pelvis_rock": 4.}}
 
 RUNNING = {
     "body": {"height": 1.75, "bmi": 22., "shape_spread": 1.0, "figure": 0.},
