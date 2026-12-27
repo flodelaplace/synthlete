@@ -27,7 +27,8 @@ changing one parameter leaves the others untouched. See `src/synthlete/configs/`
 
 - [x] Parameters, seeds and one-factor sweeps
 - [x] Scoring
-- [ ] Cycling: body, bike, rendering
+- [x] Cycling: body and movement
+- [ ] Cycling: bike and rendering
 - [ ] OpenSim ground truth and its own measured precision
 - [ ] Running
 - [ ] Skin, clothing, places, light, handheld phone, second body model
