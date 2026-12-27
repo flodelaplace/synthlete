@@ -1,0 +1,27 @@
+# Lengths in metres, angles in degrees, cadence in rpm.
+sport: cycling
+body:
+  height: {uniform: [1.55, 1.95]}
+  shape_spread: 1.0            # 0 = average body, 1 = natural variety
+bike:
+  crank_length: {choice: [0.165, 0.170, 0.1725, 0.175]}
+  knee_flexion_bottom: {uniform: [22, 42]}   # sets the saddle height
+  trunk_angle: {uniform: [25, 58]}           # from horizontal
+  elbow_flexion: {uniform: [5, 85]}
+  colour: {choice: [black, white, red, blue, green]}
+motion:
+  cadence: {uniform: [60, 105]}
+  ankling: {uniform: [6, 16]}
+  knee_out: {uniform: [-0.03, 0.05]}
+  cycle_variability: 1.0
+  duration: 8
+camera:
+  azimuth: {uniform: [45, 75]}               # 90 = side view, 0 = front view
+  side: {choice: [left, right]}
+  height: {uniform: [0.8, 1.35]}
+  fps: {choice: [30, 60]}
+  handheld: {choice: [false, true]}
+look:
+  skin: {choice: [very_light, light, medium, dark, very_dark]}
+  outfit: {choice: [black, white, bright, long_sleeves]}
+  scene: {choice: [studio, clinic, road]}

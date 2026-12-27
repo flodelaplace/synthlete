@@ -1,0 +1,23 @@
+# Lengths in metres, angles in degrees, speed in m/s, cadence in steps per minute.
+sport: running
+body:
+  height: {uniform: [1.55, 1.95]}
+  shape_spread: 1.0
+motion:
+  speed: {uniform: [2.2, 5.5]}
+  cadence: {normal: [170, 9], min: 145, max: 200}
+  foot_strike: {choice: [rearfoot, midfoot, forefoot]}
+  pelvic_drop: {uniform: [2, 9]}
+  trunk_lean: {uniform: [2, 12]}
+  cycle_variability: 1.0
+  duration: 8
+camera:
+  azimuth: {uniform: [45, 90]}
+  side: {choice: [left, right]}
+  height: {uniform: [0.8, 1.35]}
+  fps: {choice: [60, 120]}
+  handheld: {choice: [false, true]}
+look:
+  skin: {choice: [very_light, light, medium, dark, very_dark]}
+  outfit: {choice: [black, white, bright, long_sleeves]}
+  scene: {choice: [treadmill, track, road]}

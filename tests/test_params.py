@@ -1,0 +1,47 @@
+import copy
+
+import pytest
+
+from synthlete import params
+
+
+@pytest.mark.parametrize("sport", ["cycling", "running"])
+def test_same_seed_same_values(sport):
+    c = params.load(sport)
+    before = copy.deepcopy(c)
+    assert params.sample(c, 3, 7) == params.sample(c, 3, 7)
+    assert params.sample(c, 3, 7) != params.sample(c, 3, 8)
+    assert params.sample(c, 3, 7) != params.sample(c, 4, 7)
+    assert c == before
+
+
+def test_ranges_are_respected():
+    c = params.load("cycling")
+    values = [params.sample(c, 0, i)["motion"]["cadence"] for i in range(300)]
+    assert min(values) >= 60 and max(values) <= 105 and max(values) - min(values) > 35
+
+
+def test_fixing_one_parameter_keeps_the_others():
+    c = params.load("cycling")
+    a, b = params.sample(c, 1), params.sample(params.set_value(c, "motion.cadence", 90), 1)
+    assert b["motion"].pop("cadence") == 90
+    a["motion"].pop("cadence")
+    assert a == b
+
+
+def test_sweep_changes_one_thing():
+    c = params.load("cycling")
+    clips = params.sweep(c, "look.skin", ["light", "dark"], seed=5)
+    assert [x["look"].pop("skin") for x in clips] == ["light", "dark"]
+    assert clips[0] == clips[1]
+
+
+@pytest.mark.parametrize("bad", [{"uniform": [2, 1]}, {"uniform": [1]}, {"choice": []}, {"uniform": [0, 1], "choice": [1]}, {"uniform": [0, 1], "mx": 3}])
+def test_bad_values_are_refused(bad):
+    with pytest.raises(ValueError):
+        params.sample({"x": bad})
+
+
+def test_typo_in_path_is_refused():
+    with pytest.raises(KeyError):
+        params.sweep(params.load("cycling"), "motion.cadense", [80])

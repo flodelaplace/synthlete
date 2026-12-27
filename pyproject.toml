@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "synthlete"
+version = "0.0.1"
+description = "Synthetic sports videos with OpenSim joint angles as ground truth"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "pyyaml>=6"]
+
+[project.optional-dependencies]
+# Generating videos needs Python 3.13 (required by bpy). Scoring does not.
+generate = [
+  "bpy==5.3.1; python_version == '3.13'",
+  "opensim==4.6; python_version == '3.13'",
+  "mhr==1.2.2; python_version == '3.13'",
+]
+dev = ["pytest>=8"]
+
+[project.scripts]
+synthlete = "synthlete.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synthlete"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

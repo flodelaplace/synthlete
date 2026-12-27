@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.venv/
+dist/
+build/
+.pytest_cache/
+# generated data and downloaded assets never go in git
+out/
+assets/
+*.mp4
+*.npz
+*.pt
+*.glb
+*.hdr
