@@ -40,3 +40,15 @@ def test_it_gives_up_in_the_end(monkeypatch, tmp_path):
     with pytest.raises(urllib.error.HTTPError):
         assets._fetch("http://x/a.vtp", tmp_path / "a.vtp")
     assert len(calls) == 5
+
+
+def test_the_body_model_is_asked_again(monkeypatch, tmp_path):
+    codes = [1, 0]
+    monkeypatch.setattr(assets, "missing", lambda folder: ["body model"])
+    monkeypatch.setattr(assets.time, "sleep", lambda s: None)
+    monkeypatch.setattr(assets.subprocess, "run", lambda command: type("Done", (), {"returncode": codes.pop(0)}))
+    assets.setup(tmp_path, say=lambda text: None)
+    assert codes == []
+    codes += [1, 1, 1]
+    with pytest.raises(RuntimeError, match="setup again"):
+        assets.setup(tmp_path, say=lambda text: None)

@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: If you use Synthlete, please cite it, and the OpenSim model papers listed in the README.
+title: "Synthlete: synthetic sports videos with OpenSim joint angles as ground truth"
+type: software
+authors:
+  - family-names: Delaplace
+    given-names: Florian
+version: 0.0.1
+license: Apache-2.0
+repository-code: https://github.com/flodelaplace/synthlete

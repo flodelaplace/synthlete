@@ -31,5 +31,10 @@ def report(folder: str = ".") -> tuple[list[str], bool]:
     free = shutil.disk_usage(folder).free / 1e9
     lines.append(f"Free disk space here: {free:.0f} GB" + ("" if free > 10 else " (10 GB recommended)"))
     if not ready:
-        lines.append('To generate videos: pip install "synthlete[generate]" with Python 3.13')
-    return lines, ready
+        lines.append('Next: pip install -e ".[generate]" in the synthlete folder, with Python 3.13')
+        return lines, ready
+    from . import assets, generate
+    left = assets.missing(generate.asset_folder())
+    lines.append(f"Models in {generate.asset_folder()}: " + (f"missing {', '.join(left)}" if left else "found"))
+    lines.append("Next: synthlete setup" if left else "Ready to make videos. Try: synthlete generate examples/short.yaml --quality preview")
+    return lines, not left

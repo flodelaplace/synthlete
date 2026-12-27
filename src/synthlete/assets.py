@@ -67,5 +67,11 @@ def setup(folder: Path, say=print) -> None:
             list(pool.map(lambda n: _fetch(f"{_MODELS}/Geometry/{n}", bones / n), _bones(folder / "opensim" / MODEL)))
     if "body model" in wanted:
         say("MHR body model (Meta, Apache 2.0)...")
-        subprocess.run([sys.executable, "-m", "mhr.download_assets", "--lod", "1", "--dest", str(folder / "mhr")], check=True)
+        for wait in (10, 40, None):
+            if subprocess.run([sys.executable, "-m", "mhr.download_assets", "--lod", "1", "--dest", str(folder / "mhr")]).returncode == 0:
+                break
+            if wait is None:
+                raise RuntimeError("the body model could not be downloaded. Run synthlete setup again in a few minutes: it goes on where it stopped")
+            say(f"The download failed. New try in {wait} seconds...")
+            time.sleep(wait)
     say(f"Ready. Files are in {folder}")
