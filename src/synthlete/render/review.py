@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 CURVES = {"cycling": [("Hip flexion", "hip_flexion"), ("Knee flexion", "knee_angle"), ("Ankle", "ankle_angle"), ("Hip adduction", "hip_adduction")]}
-CURVES["running"] = CURVES["cycling"]
+CURVES["running"] = CURVES["squat"] = CURVES["cycling"]
 INK, PAPER, GRID, LEFT, RIGHT = "#1b2430", "#ffffff", "#e3e7ec", "#e07a1f", "#1f6fd6"
 
 

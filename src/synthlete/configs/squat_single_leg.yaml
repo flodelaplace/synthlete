@@ -1,0 +1,13 @@
+# On one leg. Everything that is not here comes from squat.yaml.
+based_on: squat
+motion:
+  kind: single_leg
+  leg: {choice: [left, right]}               # the leg on the ground
+  free_leg: {choice: [behind, behind, front]}
+  depth: {uniform: [48, 90]}
+  trunk_lean: {uniform: [10, 42]}
+  toe_out: {uniform: [-2, 14]}
+  pelvic_drop: {uniform: [-2, 9]}            # on the side of the free leg
+  knees_in: {uniform: [-0.01, 0.045]}        # the knee moves inwards
+  back_rounding: {uniform: [0, 10]}
+  heel_rise: 0

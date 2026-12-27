@@ -1,0 +1,6 @@
+# One squat, to check an installation.
+sport: squat
+body: {height: 1.75, bmi: 23, figure: 0}
+motion: {kind: two_legs, depth: 100, down_time: 0.5, pause: 0, up_time: 0.5, rest: 0, duration: 1.2}
+camera: {azimuth: 60, side: left, type: tripod, fps: 15}
+look: {skin: medium, outfit: bright, scene: gym, hair: short, hair_colour: brown, shoes: blue}

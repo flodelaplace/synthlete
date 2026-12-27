@@ -19,7 +19,7 @@ WEIGHTS = {**{f"{s}{n}": w for s in "RL" for n, w in (("ASI", 60), ("PSI", 60), 
                                                       ("MMAL", 20), ("CAL", 20), ("TOE", 20), ("MT5", 20), ("ACR", 3), ("SJC", 1), ("EJC", 1))}, "C7": 3}
 # the bike and the run bend more than the ranges of the published model
 _RANGES = {"hip_flexion": (-40, 150), "knee_angle": (0, 150), "ankle_angle": (-50, 60), "elbow_flex": (0, 155), "lumbar_extension": (-100, 60),
-           "arm_flex": (-90, 180), "arm_add": (-120, 90), "arm_rot": (-120, 120), "pro_sup": (-20, 160), "hip_adduction": (-50, 40), "hip_rotation": (-50, 50)}
+           "arm_flex": (-90, 180), "arm_add": (-120, 90), "arm_rot": (-150, 120), "pro_sup": (-20, 160), "hip_adduction": (-50, 40), "hip_rotation": (-50, 50)}
 
 
 def to_opensim(points: np.ndarray) -> np.ndarray:
@@ -75,6 +75,7 @@ class Skeleton:
         model.finalizeConnections()
         self.names = [n for n in [*MHR_LOD1, *CENTRES] if model.getMarkerSet().contains(n)]
         target = {n: to_opensim(np.asarray(standing[n])) for n in self.names}
+        self.standing = target
         self.model = self._scale(model, target)
         self._place_joints(target)
         self._align_axes(target, {k: to_opensim(np.asarray(v)) for k, v in (axes or {}).items()})
@@ -223,6 +224,11 @@ class Skeleton:
     def angles(self, marks: dict[str, np.ndarray], fps: float) -> dict:
         marks = {k: to_opensim(np.asarray(v)) for k, v in marks.items() if k in self.names}
         values, errors = self._solve(marks)
+        if errors[0].max() > .05:                  # arms far from the standing pose can lock at the first picture: go there step by step
+            steps, there = np.linspace(0, 1, 16)[:-1, None], np.mean([marks[k][0] - self.standing[k] for k in ("RHJC", "LHJC")], 0)
+            way = {k: np.concatenate([(1 - steps) * (self.standing[k] + there) + steps * v[0], v]) for k, v in marks.items()}
+            again, better = self._solve(way)
+            values, errors, self.transforms = again[len(steps):], better[len(steps):], self.transforms[len(steps):]
         coords = self.model.getCoordinateSet()
         names = [coords.get(j).getName() for j in range(coords.getSize())]
         turning = [coords.get(j).getMotionType() == 1 for j in range(coords.getSize())]

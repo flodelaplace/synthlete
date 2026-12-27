@@ -41,8 +41,8 @@ class Studio:
         settings = params.sample(config, seed, 0)
         sport = settings.get("sport", "cycling")
         module, move = movement(sport)
-        turn = (60. if sport == "cycling" else 120.) / float(module.settings(settings)["motion"]["cadence"])
-        if sport == "running":
+        turn = module.cycle(settings) if sport == "squat" else (60. if sport == "cycling" else 120.) / float(module.settings(settings)["motion"]["cadence"])
+        if sport != "cycling":
             settings["motion"] = {**settings.get("motion", {}), "cycle_variability": 0.}        # so that the loop closes
         settings["camera"] = {**settings.get("camera", {}), "fps": 24 / turn}
         settings["motion"] = {**settings.get("motion", {}), "duration": turn}

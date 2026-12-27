@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [tests, cycling, running]
+        part: [tests, cycling, running, squat]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -36,6 +36,12 @@ jobs:
           synthlete generate examples/short_run.yaml --quality preview -o clips
           synthlete photo examples/short_run.yaml --sweep look.scene=lab,clinic,track,path,road -o clips/scenes
           synthlete photo examples/short_run.yaml --sweep motion.bounce=0.75,1.45 --sweep motion.foot_strike=rearfoot,forefoot -o clips/styles
+      - if: matrix.part == 'squat'
+        run: |
+          synthlete generate examples/short_squat.yaml --quality preview -o clips
+          synthlete photo examples/short_squat.yaml --sweep motion.kind=two_legs,overhead,barbell,single_leg -o clips/kinds
+          synthlete photo cycling_aero -n 1 -o clips/aero
+          synthlete photo cycling_standing -n 1 -o clips/standing
       - if: matrix.part != 'tests'
         uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,15 @@
+# Barbell on the upper back. Everything that is not here comes from squat.yaml.
+based_on: squat
+motion:
+  kind: barbell
+  depth: {uniform: [80, 122]}
+  trunk_lean: {uniform: [28, 50]}
+  stance_width: {uniform: [0.32, 0.54]}
+  toe_out: {uniform: [8, 30]}
+  back_rounding: {uniform: [0, 7]}
+  heel_rise: 0
+  grip_width: {uniform: [0.80, 0.98]}        # between the hands
+  load: {choice: [20, 40, 60, 80, 100]}      # bar and plates, kg
+  down_time: {uniform: [1.1, 2.4]}
+look:
+  scene: {choice: [gym, gym, lab, studio]}

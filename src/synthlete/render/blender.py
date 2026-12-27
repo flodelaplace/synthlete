@@ -613,6 +613,35 @@ class Clothes:
             o.data.update()
 
 
+class Held:
+    """A stick in the hands, or a barbell on the back. It goes through two points."""
+
+    def __init__(self, z, settings):
+        dark, steel = material("stick", (.45, .30, .16), .5), material("steel", (.50, .51, .53), .3, 1.)
+        across = lambda x, r, mat, name: tube([[x[0], 0, 0], [x[1], 0, 0]], r, mat, name)
+        if settings["kind"] == "overhead":
+            half = float(np.abs(np.diff(z["held"][..., 0], axis=1)).max()) / 2 + .16
+            self.parts = [across((-half, half), .0125, dark, "stick")]
+        else:
+            self.parts = [across((-1.1, 1.1), .014, steel, "bar"), *(across((s * .66, s * 1.1), .025, steel, "sleeve") for s in (-1, 1))]
+            rubber, x, left = material("plate", (.02, .02, .022), .6), .672, (float(settings["load"]) - 20) / 2
+            for kilos, radius, thick in ((20, .225, .046), (10, .195, .034), (5, .150, .028), (2.5, .110, .022)):
+                while left >= kilos - 1e-6:
+                    left -= kilos
+                    for s in (-1, 1):
+                        self.parts += [across((s * x, s * (x + thick)), radius, rubber, "plate"), across((s * (x - .001), s * (x + thick + .001)), .045, steel, "hub")]
+                    x += thick + .003
+
+    def frame(self, ends):
+        """ends: the point on the left and the one on the right."""
+        along = ends[0] - ends[1]
+        along = along / np.linalg.norm(along) if np.linalg.norm(along) > 1e-6 else np.array([1., 0, 0])
+        up = np.array([0, 1., 0]) - along * along[1]
+        up /= np.linalg.norm(up)
+        for o in self.parts:
+            o.matrix_world = pose(np.stack([along, up, np.cross(along, up)], 1), ends.mean(0))
+
+
 class Bones:
     """The bones of the OpenSim model, moved by the inverse kinematics."""
 
@@ -1269,6 +1298,7 @@ def main(folder, xray=False, frames=None):
     bones = Bones(folder) if xray else None
     clothes = Clothes(z, look) if not xray else None
     bike = Bike(z, clip, scene != "road") if clip["sport"] == "cycling" else None
+    held = Held(z, clip["settings"]["motion"]) if "held" in z else None
     cam = bpy.data.cameras.new("camera")
     cam.sensor_width, cam.sensor_fit, cam.clip_start = 36., "HORIZONTAL", .05
     eye = bpy.data.objects.new("camera", cam)
@@ -1295,8 +1325,10 @@ def main(folder, xray=False, frames=None):
     for i in frames if frames is not None else range(clip["pictures"]):
         for delay, together in groups.items():
             at = i + delay * clip["fps"]                       # picture number on the common clock, not always whole
-            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch", "bike_lean") if k in z}
+            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch", "bike_lean", "held") if k in z}
             athlete.frame(now["vertices"].astype(float))
+            if held:
+                held.frame(now["held"].astype(float))
             travelled = speed * at / clip["fps"]
             if clothes:
                 clothes.frame(z, at)

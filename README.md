@@ -10,7 +10,7 @@ from video.
 
 *Left: the video to analyse. Right: the OpenSim skeleton of the same rider. Below: the true angles.*
 
-> **Early version.** Cycling and running work from start to finish. Other sports will follow.
+> **Early version.** Cycling, running and squats work from start to finish. Other sports will follow.
 
 ## Why
 
@@ -55,6 +55,7 @@ Move the settings, turn the athlete around, press **Make the video**. The page r
 ```bash
 synthlete generate cycling -n 10 --seed 1          # ten random riders
 synthlete generate running -n 10 --seed 1          # ten random runners
+synthlete generate squat_barbell -n 10             # ready too: cycling_aero, cycling_standing, squat, squat_overhead, squat_single_leg
 synthlete generate my_settings.yaml -n 10          # with your own settings
 synthlete photo cycling -n 12                      # pictures only, to look before rendering
 synthlete generate cycling --sweep camera.azimuth=30:90:15     # same rider, only the viewpoint changes
@@ -157,6 +158,25 @@ The movement is built from these numbers, not from a recording. The foot on the 
 time shortens with speed, and the body falls freely between two contacts, so a slow cadence with short contacts gives a
 bouncy runner (up to about 14 cm) and quick steps a flat one (about 5 cm). Forces are not given.
 
+## Riding positions
+
+`cycling` rides with the hands on the hoods. `cycling_aero` is the time trial position: forearms on the pads, low trunk, round
+back, extensions and a disc wheel. `cycling_standing` is out of the saddle: the hips go forward and move over the leg that
+pushes, and on the road the bike leans from side to side. A home trainer does not lean.
+
+## Squats
+
+`squat` with the arms in front, `squat_overhead`, `squat_barbell` and `squat_single_leg`. You choose the depth, the lean of the
+trunk, the width and direction of the feet, the speed, and common faults: knees that move inwards, heels that rise, weight on
+one side, a rounded back, arms that fall forwards, a pelvis that drops.
+
+```bash
+synthlete generate squat_single_leg --sweep motion.knees_in=0,0.02,0.04 --sweep motion.depth=50,70,90
+```
+
+The feet are planted, and the body finds where the hips must go to keep its weight, and the weight of the bar, above them.
+`events.csv` gives the start, the lowest point and the end of each squat.
+
 ## One setting at a time
 
 Every setting is a fixed value, a random range or a list of choices:
@@ -193,11 +213,14 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | **Position on the bike** | | |
 | `bike.crank_length` | 0.15 to 0.185 m | Crank length |
 | `bike.knee_flexion_min` | 15 to 55 ° | Knee at full extension. Sets the saddle height: a small angle is a high saddle |
-| `bike.trunk_angle` | 20 to 65 ° | Trunk angle. From horizontal |
-| `bike.elbow_flexion` | 3 to 90 ° | Elbow flexion |
+| `bike.trunk_angle` | 5 to 65 ° | Trunk angle. From horizontal. Usual values: 28 to 52 on the hoods, 8 to 22 on the pads |
+| `bike.elbow_flexion` | 3 to 110 ° | Elbow flexion. Usual values: 8 to 55 on the hoods, 80 to 100 on the pads |
 | `bike.saddle_setback` | 0.1 to 0.3 m | Saddle setback. Hips behind the bottom bracket |
-| `bike.hand_width` | 0.3 to 0.48 m | Bar width |
+| `bike.hand_width` | 0.06 to 0.48 m | Between the hands. Usual values: 0.36 to 0.44 on the hoods, 0.08 to 0.16 on the pads |
+| `bike.pad_width` | 0.14 to 0.34 m | Between the elbows. Aero position only |
+| `bike.forearm_tilt` | -5 to 35 ° | Forearm tilt. Aero position only. Hands higher than the elbows |
 | `bike.toe_out` | -5 to 20 ° | Toes outwards |
+| `bike.position` | road, aero | Hands |
 | `bike.colour` | black, white, red, blue, green | Bike colour |
 | **Movement** | | |
 | `motion.cadence` | 45 to 125 rpm | Cadence |
@@ -208,11 +231,18 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `motion.knee_sway` | 0 to 0.04 m | Knee sway. Sideways movement during a turn |
 | `motion.knee_sway_phase` | 0 to 360 ° | Knee sway timing. Crank angle where the knee is the furthest out |
 | `motion.pelvis_rock` | 0 to 8 ° | Pelvis rocking. Each way |
+| `motion.standing_trunk` | 35 to 65 ° | Standing: trunk angle. From horizontal |
+| `motion.standing_forward` | 0.08 to 0.26 m | Standing: hips forward. Ahead of their place on the saddle |
+| `motion.standing_knee` | 8 to 35 ° | Standing: straightest knee |
+| `motion.bike_lean` | 0 to 14 ° | Standing: bike lean. Each way, on the road only: a home trainer does not lean |
+| `motion.hip_sway` | 0 to 0.05 m | Standing: hip sway. Over the pushing leg, each way |
+| `motion.hip_bounce` | 0 to 0.035 m | Standing: hip rise. Each way, twice a turn |
 | `motion.gaze` | -60 to 10 ° | Gaze. 0 = straight ahead, negative = down |
 | `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
 | `motion.cycle_variability` | 0 to 3  | Turn to turn variation. 1 = natural |
 | `motion.fatigue` | 0 to 2  | Fatigue. Drift until the end of the clip |
 | `motion.duration` | 2 to 30 s | Duration |
+| `motion.standing` | false, true | Out of the saddle |
 | **Camera** | | |
 | `camera.azimuth` | 10 to 170 ° | Viewpoint. 0 = from the front, 90 = from the side, 180 = from behind |
 | `camera.height` | 0.3 to 2.5 m | Camera height |
@@ -294,6 +324,65 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `look.lens` | smoke, orange, blue, green, pink | Lens colour |
 
 </details>
+
+<details><summary><b>All the settings: squat</b></summary>
+
+| Setting | Range | What it does |
+|---|---|---|
+| **Body** | | |
+| `body.height` | 1.45 to 2.05 m | Height. Standing height |
+| `body.bmi` | 17 to 36  | Build (BMI). Lean to heavy |
+| `body.figure` | -1.2 to 1.2  | Figure. -1 = typical man, 1 = typical woman |
+| `body.shape_spread` | 0 to 2  | Variety of proportions. 0 = average body, 1 = natural differences in limb length and width |
+| **Movement** | | |
+| `motion.depth` | 30 to 140 ° | Depth. Knee flexion at the lowest point. 100 to 110: thighs almost horizontal |
+| `motion.trunk_lean` | 0 to 65 ° | Trunk lean. At the lowest point, from vertical |
+| `motion.back_rounding` | 0 to 30 ° | Back rounding. At the lowest point |
+| `motion.stance_width` | 0.14 to 0.8 m | Between the feet |
+| `motion.toe_out` | -8 to 45 ° | Toes outwards |
+| `motion.knees_in` | -0.04 to 0.08 m | Knees inwards. At the lowest point. 0 = in line with the feet |
+| `motion.heel_rise` | 0 to 25 ° | Heel rise. At the lowest point |
+| `motion.hip_shift` | -0.06 to 0.06 m | Shift to one side. At the lowest point. Positive = to the left |
+| `motion.balance` | -0.04 to 0.06 m | Weight forwards. 0 = above the middle of the feet |
+| `motion.pelvic_drop` | -6 to 14 ° | Pelvic drop. One leg only. On the side of the free leg |
+| `motion.arms_front` | 15 to 110 ° | Arms in front. 90 = horizontal |
+| `motion.arms_apart` | 0 to 35 ° | Arms apart. Overhead only |
+| `motion.arm_drop` | 0 to 45 ° | Arms falling forwards. Overhead only, at the lowest point |
+| `motion.grip_width` | 0.6 to 1.05 m | Between the hands. Barbell only |
+| `motion.load` | 20 to 140 kg | Barbell. Bar and plates. A heavy bar moves the hips forwards |
+| `motion.down_time` | 0.4 to 4 s | Way down |
+| `motion.pause` | 0 to 2 s | Pause at the bottom |
+| `motion.up_time` | 0.4 to 4 s | Way up |
+| `motion.rest` | 0 to 3 s | Rest between squats |
+| `motion.gaze` | -50 to 15 ° | Gaze. 0 = straight ahead, negative = down |
+| `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
+| `motion.cycle_variability` | 0 to 3  | Squat to squat variation. 1 = natural |
+| `motion.fatigue` | 0 to 2  | Fatigue. Each squat is a little less deep |
+| `motion.duration` | 2 to 30 s | Duration |
+| `motion.kind` | two_legs, overhead, barbell, single_leg | Kind of squat |
+| `motion.leg` | left, right | Leg on the ground |
+| `motion.free_leg` | behind, front | Other leg |
+| `motion.stick` | true, false | Stick in the hands |
+| **Camera** | | |
+| `camera.azimuth` | 10 to 170 ° | Viewpoint. 0 = from the front, 90 = from the side, 180 = from behind |
+| `camera.height` | 0.3 to 2.5 m | Camera height |
+| `camera.distance` | 2.4 to 6 m | Distance |
+| `camera.field_of_view` | 35 to 90 ° | Field of view. Phone: about 60 to 70 |
+| `camera.side` | left, right | Side filmed |
+| `camera.type` | tripod, handheld, car, roadside, drone | Camera |
+| `camera.fps` | 25, 30, 50, 60 | Frames per second |
+| **Look** | | |
+| `look.scene` | studio, lab, clinic, gym, home, workshop, road, track, path | Scenery |
+| `look.shoes` | white, black, red, blue, yellow, orange | Shoes |
+| `look.skin` | very_light, light, medium, dark, very_dark | Skin |
+| `look.hair` | bald, shaved, short, curly, bob, ponytail, bun, long | Hair |
+| `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
+| `look.outfit` | black, white, bright, long_sleeves | Outfit |
+| `look.fit` | tight, loose | Clothes |
+| `look.glasses` | outdoors, true, false | Sports glasses |
+| `look.lens` | smoke, orange, blue, green, pink | Lens colour |
+
+</details>
 <!-- /settings -->
 
 ## How exact is the truth?
@@ -322,7 +411,7 @@ How it works:
   millimetres, the arms less closely: use shoulder angles with care. In the review video, the skull is placed on the
   head of the avatar for the picture only.
 - Loose clothes do not catch the wind yet. There is no motion blur and no lens distortion yet.
-- Hand positions other than the hoods, and riding out of the saddle, are not there yet.
+- The hands are on the hoods or on the extensions. Riding in the drops or on the tops is not there yet.
 
 ## Roadmap
 
@@ -332,8 +421,9 @@ How it works:
 - [x] Several fixed cameras with calibration files and start delays
 - [x] Loose clothes
 - [x] Running: treadmill, laboratory, track, trail, road
-- [ ] Sprint, walking, jumps, squats
-- [ ] Riding out of the saddle, time trial position
+- [x] Riding out of the saddle, time trial position
+- [x] Squats: two legs, overhead, barbell, one leg
+- [ ] Walking, sprint, jumps
 - [ ] A fixed public test set with a DOI
 - [ ] Motion blur, lens distortion, phone compression
 

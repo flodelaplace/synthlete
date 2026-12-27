@@ -9,4 +9,7 @@ def movement(sport: str):
     if sport == "running":
         from . import running
         return running, running.run
+    if sport == "squat":
+        from . import squat
+        return squat, squat.squat
     raise ValueError(f"no movement yet for {sport}")

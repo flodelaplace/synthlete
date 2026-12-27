@@ -64,3 +64,39 @@ RUNNING = {
     },
     "camera": {"fps": 60},
 }
+
+SQUAT = {
+    "body": {"height": 1.75, "bmi": 23.5, "shape_spread": 1.0, "figure": 0.},
+    "motion": {
+        "kind": "two_legs",        # two_legs, overhead, barbell or single_leg
+        "leg": "left",             # single_leg: the leg on the ground
+        "free_leg": "behind",      # single_leg: the other leg is held behind or in front
+        "depth": 105.,             # knee flexion at the lowest point, degrees
+        "trunk_lean": 38.,         # at the lowest point, from vertical, degrees
+        "standing_knee": 6., "standing_lean": 3.,
+        "back_rounding": 6.,       # the back bends forwards at the lowest point, degrees
+        "stance_width": .36,       # between the middle of the feet, m
+        "toe_out": 14.,
+        "knees_in": 0.,            # the knees move inwards at the lowest point, m
+        "heel_rise": 0.,           # the heels leave the ground at the lowest point, degrees
+        "hip_shift": 0.,           # the body moves to one side at the lowest point, m, positive = left
+        "pelvic_drop": 0.,         # single_leg: the pelvis drops on the side of the free leg, degrees
+        "balance": 0.,             # the weight is ahead of the middle of the feet by this much, m
+        "arms_front": 85.,         # arms in front of the body, 90 = horizontal, degrees
+        "arms_apart": 16.,         # overhead: angle of the arms from the front, degrees
+        "arm_drop": 8.,            # overhead: the arms fall forwards at the lowest point, degrees
+        "stick": True,             # overhead: a stick in the hands
+        "grip_width": .88,         # barbell: between the hands, m
+        "load": 40.,               # barbell: bar and plates, kg
+        "gaze": -8.,
+        "down_time": 1.4, "pause": .25, "up_time": 1.1, "rest": .6,        # seconds
+        "asymmetry": 1.0, "cycle_variability": 1.0,
+        "fatigue": 0.,             # each squat is less deep than the one before
+        "duration": 8.,
+    },
+    "camera": {"fps": 60},
+}
+# what changes with the kind of squat. A value given by the user always wins
+SQUAT_KINDS = {"two_legs": {}, "overhead": {"depth": 100., "trunk_lean": 30., "stance_width": .40},
+               "barbell": {"depth": 108., "trunk_lean": 40., "stance_width": .42, "toe_out": 18., "back_rounding": 2.},
+               "single_leg": {"depth": 72., "trunk_lean": 28., "toe_out": 5., "arms_front": 70., "pelvic_drop": 3.}}

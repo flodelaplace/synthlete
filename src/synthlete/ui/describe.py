@@ -69,13 +69,44 @@ RUNNING = {
     ("motion", "duration"): ("Duration", "s", 2, 30, 1, ""),
     ("motion", "run_length"): ("Length of the run", "m", 3, 14, .5, "When the runner crosses the picture: laboratory, or a fixed camera outdoors"),
 }
-SETTINGS = {"cycling": CYCLING, "running": RUNNING}
+SQUAT = {
+    **{k: v for k, v in CYCLING.items() if k[0] in ("body", "camera")},
+    ("motion", "depth"): ("Depth", "°", 30, 140, 1, "Knee flexion at the lowest point. 100 to 110: thighs almost horizontal"),
+    ("motion", "trunk_lean"): ("Trunk lean", "°", 0, 65, 1, "At the lowest point, from vertical"),
+    ("motion", "back_rounding"): ("Back rounding", "°", 0, 30, 1, "At the lowest point"),
+    ("motion", "stance_width"): ("Between the feet", "m", .14, .80, .01, ""),
+    ("motion", "toe_out"): ("Toes outwards", "°", -8, 45, 1, ""),
+    ("motion", "knees_in"): ("Knees inwards", "m", -.04, .08, .005, "At the lowest point. 0 = in line with the feet"),
+    ("motion", "heel_rise"): ("Heel rise", "°", 0, 25, 1, "At the lowest point"),
+    ("motion", "hip_shift"): ("Shift to one side", "m", -.06, .06, .005, "At the lowest point. Positive = to the left"),
+    ("motion", "balance"): ("Weight forwards", "m", -.04, .06, .005, "0 = above the middle of the feet"),
+    ("motion", "pelvic_drop"): ("Pelvic drop", "°", -6, 14, .5, "One leg only. On the side of the free leg"),
+    ("motion", "arms_front"): ("Arms in front", "°", 15, 110, 1, "90 = horizontal"),
+    ("motion", "arms_apart"): ("Arms apart", "°", 0, 35, 1, "Overhead only"),
+    ("motion", "arm_drop"): ("Arms falling forwards", "°", 0, 45, 1, "Overhead only, at the lowest point"),
+    ("motion", "grip_width"): ("Between the hands", "m", .60, 1.05, .01, "Barbell only"),
+    ("motion", "load"): ("Barbell", "kg", 20, 140, 5, "Bar and plates. A heavy bar moves the hips forwards"),
+    ("motion", "down_time"): ("Way down", "s", .4, 4, .1, ""),
+    ("motion", "pause"): ("Pause at the bottom", "s", 0, 2, .1, ""),
+    ("motion", "up_time"): ("Way up", "s", .4, 4, .1, ""),
+    ("motion", "rest"): ("Rest between squats", "s", 0, 3, .1, ""),
+    ("motion", "gaze"): ("Gaze", "°", -50, 15, 1, "0 = straight ahead, negative = down"),
+    ("motion", "asymmetry"): ("Left / right difference", "", 0, 3, .1, "1 = natural"),
+    ("motion", "cycle_variability"): ("Squat to squat variation", "", 0, 3, .1, "1 = natural"),
+    ("motion", "fatigue"): ("Fatigue", "", 0, 2, .1, "Each squat is a little less deep"),
+    ("motion", "duration"): ("Duration", "s", 2, 30, 1, ""),
+}
+SETTINGS = {"cycling": CYCLING, "running": RUNNING, "squat": SQUAT}
 CHOICES = {
     ("camera", "side"): ("Side filmed", ["left", "right"]),
     ("camera", "type"): ("Camera", ["tripod", "handheld", "car", "roadside", "drone"]),
     ("camera", "fps"): ("Frames per second", [25, 30, 50, 60]),
     ("look", "scene"): ("Scenery", ["studio", "lab", "clinic", "gym", "home", "workshop", "road", "track", "path"]),
     ("look", "treadmill"): ("Treadmill in the laboratory", [False, True]),
+    ("motion", "kind"): ("Kind of squat", ["two_legs", "overhead", "barbell", "single_leg"]),
+    ("motion", "leg"): ("Leg on the ground", ["left", "right"]),
+    ("motion", "free_leg"): ("Other leg", ["behind", "front"]),
+    ("motion", "stick"): ("Stick in the hands", [True, False]),
     ("motion", "foot_strike"): ("Foot strike", ["rearfoot", "midfoot", "forefoot"]),
     ("look", "shoes"): ("Shoes", ["white", "black", "red", "blue", "yellow", "orange"]),
     ("look", "skin"): ("Skin", ["very_light", "light", "medium", "dark", "very_dark"]),
@@ -91,7 +122,10 @@ CHOICES = {
     ("motion", "standing"): ("Out of the saddle", [False, True]),
     ("bike", "colour"): ("Bike colour", ["black", "white", "red", "blue", "green"]),
 }
-NOT_FOR = {"cycling": {("look", "treadmill"), ("motion", "foot_strike"), ("look", "shoes")}, "running": {("look", "helmet"), ("look", "helmet_colour"), ("bike", "colour"), ("bike", "position"), ("motion", "standing")}}
+_BIKE = {("look", "helmet"), ("look", "helmet_colour"), ("bike", "colour"), ("bike", "position"), ("motion", "standing")}
+_SQUAT = {("motion", "kind"), ("motion", "leg"), ("motion", "free_leg"), ("motion", "stick")}
+NOT_FOR = {"cycling": _SQUAT | {("look", "treadmill"), ("motion", "foot_strike"), ("look", "shoes")}, "running": _BIKE | _SQUAT,
+           "squat": _BIKE | {("look", "treadmill"), ("motion", "foot_strike")}}
 GROUPS = {"body": "Body", "bike": "Position on the bike", "motion": "Movement", "camera": "Camera", "look": "Look"}
 
 
@@ -100,7 +134,7 @@ def check(settings: dict) -> dict:
     import difflib
     from ..motion import defaults
     known = {place for sport in SETTINGS.values() for place in sport} | set(CHOICES)
-    known |= {(g, k) for sport in (defaults.CYCLING, defaults.RUNNING) for g, rows in sport.items() if isinstance(rows, dict) for k in rows}
+    known |= {(g, k) for sport in (defaults.CYCLING, defaults.RUNNING, defaults.SQUAT) for g, rows in sport.items() if isinstance(rows, dict) for k in rows}
     for g in GROUPS:
         rows = settings.get(g) or {}
         if not isinstance(rows, dict):

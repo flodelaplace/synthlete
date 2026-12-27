@@ -114,6 +114,8 @@ def batch(config: dict, n: int = 1, seed: int = 0):
     for i in range(n):
         base = sample(config, seed, i)
         kind = config["sport"] + "_aero" * (base.get("bike", {}).get("position") == "aero") + "_standing" * bool(base.get("motion", {}).get("standing"))
+        if config["sport"] == "squat" and base["motion"].get("kind", "two_legs") != "two_legs":
+            kind += "_" + base["motion"]["kind"]
         for j, values in enumerate(itertools.product(*crossed.values())):
             settings = base
             for path, value in zip(crossed, values):
