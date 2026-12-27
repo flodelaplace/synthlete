@@ -309,7 +309,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     arm = {c: J(f"{c}_uparm", f"{c}_lowarm", f"{c}_wrist", f"{c}_index1", f"{c}_pinky1") for c in SIDES}
     eye = J("l_eye", "l_eye_null")
     size = {c: (float((k0[arm[c][1]] - k0[arm[c][0]]).norm()), float((k0[arm[c][2]] - k0[arm[c][1]]).norm())) for c in SIDES}
-    swing = np.radians(np.interp(speed, [2, 3.3, 6], [20, 25, 38])) * mo["arm_swing"]
+    swing = np.radians(np.interp(speed, [2, 3.3, 6], [27, 35, 44])) * mo["arm_swing"]
     chest_turn = mo["trunk_rotation"] * np.radians(np.interp(speed, [2, 6], [5, 9])) * np.sin(q + .25 + np.pi)       # against the pelvis
     forward = np.radians(mo["trunk_lean"]) + np.radians(.8) * vary * _smooth_noise(rng, n, fps, 2.)[:, 0] + np.radians(1.2) * np.cos(2 * q + .8)
     yaw = _ry(T(chest_turn))
@@ -318,7 +318,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     for c in SIDES:
         beat = np.cos(q + (np.pi / 2 if c == "l" else -np.pi / 2) + .10)                   # each arm with the opposite leg
         a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat - np.radians(23))              # arm angle, forwards positive: the elbow goes back more than forwards
-        bend = T(np.radians(mo["elbow_flexion"]) + np.radians(5) * beat)
+        bend = T(np.radians(mo["elbow_flexion"]) + np.radians(9) * beat)
         o = side[c]
         along = torch.stack([torch.full_like(a, o * float(np.tan(np.radians(mo["elbows_out"])))), -torch.cos(a), torch.sin(a)], 1)
         fore = torch.stack([-o * mo["arms_across"] * (.22 + .16 * torch.sin(a + .2)), -torch.cos(a + bend), torch.sin(a + bend)], 1)

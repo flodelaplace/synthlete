@@ -44,7 +44,7 @@ RUNNING = {
         "arm_swing": 1.0,
         "arms_across": 1.0,        # 0 = the hands move straight ahead, 1 = usual, 2 = they cross the middle of the body
         "elbows_out": 9.,          # angle between the upper arm and the trunk, seen from the front, degrees
-        "elbow_flexion": 82., "gaze": -4.,
+        "elbow_flexion": 66., "gaze": -4.,
         "asymmetry": 1.0, "cycle_variability": 1.0,
         "run_length": 6.,         # when the runner crosses the picture: length of the run, m
     },

@@ -18,6 +18,10 @@ def _draws(a):
     config = params.load(a.config)
     for text in a.sweep or []:
         path, values = params.parse_values(text)
+        group, _, key = path.partition(".")
+        if key and "." not in key:                             # a setting that exists but is not written in this file
+            check({group: {key: {"each": values}}})
+            config = {**config, group: {key: None, **(config.get(group) or {})}}
         config = params.set_value(config, path, {"each": values})
     if getattr(a, "cameras", None):
         config["cameras"] = {"count": a.cameras, "desync": getattr(a, "desync", 0.)}

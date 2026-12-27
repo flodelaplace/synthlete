@@ -56,3 +56,16 @@ def test_typos_are_refused():
                        ({"look": {"hair": {"each": ["bob", "mohawk"]}}}, "mohawk"), ({"look": "track"}, "several settings"), ({"motion": {"bounc": 1}}, "motion.bounce")):
         with pytest.raises(ValueError, match=words):
             check(bad)
+
+
+def test_sweep_a_setting_that_is_not_in_the_file(tmp_path):
+    from types import SimpleNamespace
+    from synthlete.cli import _draws
+    f = tmp_path / "small.yaml"
+    f.write_text("sport: running\nlook: {scene: track}\n")
+    ask = lambda *sweep: _draws(SimpleNamespace(config=str(f), sweep=list(sweep), n=None, seed=1, default_n=1))
+    clips = ask("motion.bounce=0.75,1.45", "look.hair=bob,bun")
+    assert sorted((c[2]["motion"]["bounce"], c[2]["look"]["hair"]) for c in clips) == [(.75, "bob"), (.75, "bun"), (1.45, "bob"), (1.45, "bun")]
+    assert all(c[2]["look"]["scene"] == "track" for c in clips)
+    with pytest.raises(ValueError, match="motion.bounce"):
+        ask("motion.bounc=1,2")
