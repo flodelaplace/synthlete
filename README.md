@@ -164,6 +164,10 @@ bouncy runner (up to about 14 cm) and quick steps a flat one (about 5 cm). Force
 back, extensions and a disc wheel. `cycling_standing` is out of the saddle: the hips go forward and move over the leg that
 pushes, and on the road the bike leans from side to side. A home trainer does not lean.
 
+The bike has the size of the rider: frame, cranks, saddle and stem go with the height, and stay within the measures of bikes
+that exist. If the angles you ask for need a bar that no real bike has, the rider gives way, not the bike: a small rider cannot
+have a very low trunk on 700C wheels. `clip.json` gives the angles obtained and the measures of the bike (`checks`).
+
 ## Squats
 
 `squat` with the arms in front, `squat_overhead`, `squat_barbell` and `squat_single_leg`. You choose the depth, the lean of the
@@ -211,11 +215,11 @@ Loose clothes are simulated: they hang, fold and swing with the movement. They n
 | `body.figure` | -1.2 to 1.2  | Figure. -1 = typical man, 1 = typical woman |
 | `body.shape_spread` | 0 to 2  | Variety of proportions. 0 = average body, 1 = natural differences in limb length and width |
 | **Position on the bike** | | |
-| `bike.crank_length` | 0.15 to 0.185 m | Crank length |
+| `bike.crank_length` | 0.15 to 0.185 m | Crank length. Goes with the height unless you set it |
 | `bike.knee_flexion_min` | 15 to 55 ° | Knee at full extension. Sets the saddle height: a small angle is a high saddle |
 | `bike.trunk_angle` | 5 to 65 ° | Trunk angle. From horizontal. Usual values: 28 to 52 on the hoods, 8 to 22 on the pads |
 | `bike.elbow_flexion` | 3 to 110 ° | Elbow flexion. Usual values: 8 to 55 on the hoods, 80 to 100 on the pads |
-| `bike.saddle_setback` | 0.1 to 0.3 m | Saddle setback. Hips behind the bottom bracket |
+| `bike.saddle_setback` | 0.1 to 0.3 m | Saddle setback. Hips behind the bottom bracket. Goes with the height unless you set it |
 | `bike.hand_width` | 0.06 to 0.48 m | Between the hands. Usual values: 0.36 to 0.44 on the hoods, 0.08 to 0.16 on the pads |
 | `bike.pad_width` | 0.14 to 0.34 m | Between the elbows. Aero position only |
 | `bike.forearm_tilt` | -5 to 35 ° | Forearm tilt. Aero position only. Hands higher than the elbows |

@@ -2,8 +2,10 @@
 
 CYCLING = {
     "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0, "figure": 0.},
-    "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25., "arm_angle": 82.,
-             "saddle_setback": .21, "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.,
+    "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25.,
+             "arm_angle": None,         # between trunk and arms, degrees. None: whatever puts the hands on a real bar
+             "saddle_setback": .21,     # for 1.75 m. Like the cranks, it goes with the height unless it is given
+             "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.,
              "position": "road",        # road: hands on the hoods. aero: forearms on the pads of a time trial bike
              "pad_width": .22,          # aero: between the elbows, m
              "forearm_tilt": 12.},      # aero: hands higher than the elbows, degrees

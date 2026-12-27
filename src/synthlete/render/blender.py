@@ -15,6 +15,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
+import bicycle  # noqa: E402
 from cameras import between  # noqa: E402
 
 SKIN = {"very_light": (.80, .55, .44), "light": (.62, .38, .27), "medium": (.40, .22, .13), "dark": (.17, .085, .048), "very_dark": (.060, .030, .018)}
@@ -662,8 +663,8 @@ class Bones:
 
 
 class Bike:
-    """A road bike drawn around the rider: the saddle is under them and the bar is in their hands."""
-    RADIUS, REAR, FRONT = .336, np.array([0, .336, -.410]), np.array([0, .336, .585])
+    """A road or time trial bike of the rider's size: bicycle.py gives the points of the frame."""
+    RADIUS = bicycle.RADIUS
 
     def __init__(self, z, clip, trainer):
         b, before = clip["settings"]["bike"], set(bpy.data.objects)
@@ -673,7 +674,7 @@ class Bike:
         paint = material("paint", PAINT.get(clip["look"].get("bike_colour", "black"), PAINT["black"]), .28, coat=.8)
         carbon, metal, rubber = material("carbon", (.016, .016, .018), .38, coat=.3), material("metal", (.55, .56, .58), .28, 1.), material("rubber", (.012, .012, .012), .75)
         self.carbon, self.metal, self.rubber = carbon, metal, rubber
-        self.fork_y = .70
+        self.rim = material("rim", (.055, .056, .060), .32, coat=.5)            # lighter than the tyre, or the two look like one fat tyre
         # saddle: under the lowest part of the pelvis that touches it
         rest, joints = z["rest"].astype(float), dict(zip([str(n) for n in z["joint_names"]], z["rest_joints"].astype(float)))
         hip = (joints["l_upleg"] + joints["r_upleg"]) / 2
@@ -688,31 +689,15 @@ class Bike:
             zz, dip = tail + u * (nose - tail), -.012 * np.sin(np.pi * u) + (.006 if u < .1 else 0)
             rows += [[x * w, height + dip - .012 * abs(x) ** 2.5 - (0 if top else .024), zz] for top in (1, 0) for x in (-1, 0, 1)]
         shell([np.array(rows[i * 6:(i + 2) * 6]) for i in range(len(length) - 1)], material("saddle", (.02, .02, .022), .5), .005, 0., 6, "saddle")
-        lean = np.array([0, math.sin(math.radians(73.5)), -math.cos(math.radians(73.5))])
-        clamp = np.array([0, height - .062, back + .015])
-        top_y = min(self.bb[1] + .50, clamp[1] - .09)
-        seat_top = self.bb + lean * (top_y - self.bb[1]) / lean[1]
-        tube([seat_top - lean * .03, [0, clamp[1] - .03, seat_top[2] + (clamp[1] - .03 - top_y) * lean[2] / lean[1]], clamp], .0137, carbon, smooth=True)
+        hands, knuckles = z["hands"].astype(float), z["knuckles"].astype(float)
+        elbows = z["elbows"].astype(float) if self.aero else None
+        g = bicycle.build(float(clip["settings"]["body"]["height"]), self.bb[1], height, back, hands, knuckles, elbows)
+        self.REAR, self.FRONT, bar, stem, crown, steer, head_top = (g[k] for k in ("rear", "front", "bar", "stem", "crown", "steer", "head_top"))
+        lean, clamp, seat_top, hood, along = (g[k] for k in ("lean", "post", "seat_top", "hood", "along"))
+        half, pads = float(np.mean([abs(h[0]) for h in hood.values()])), bicycle.pads(elbows) if self.aero else {}
+        tube([seat_top - lean * .03, [0, clamp[1] - .03, seat_top[2] + (clamp[1] - .03 - seat_top[1]) * lean[2] / lean[1]], clamp], .0137, carbon, smooth=True)
         for s in (-1, 1):
             tube([[s * .021, clamp[1] + .024, clamp[2] - .085], [s * .021, clamp[1] + .004, clamp[2] - .045], [s * .021, clamp[1] + .004, clamp[2] + .04], [s * .012, clamp[1] + .03, clamp[2] + .12]], .0035, metal, smooth=True)
-        # the frame is built to size: a normal stem reaches the bar, so the front end goes where the hands need it
-        hands, knuckles = z["hands"].astype(float), z["knuckles"].astype(float)
-        along = (knuckles - hands).mean(0) * [0, 1, 1]
-        along /= np.linalg.norm(along)
-        hood = {s: knuckles[i] + along * .005 + [-.022 * s, -.012, 0] for i, s in enumerate((1, -1))}
-        half = float(np.mean([abs(h[0]) for h in hood.values()]))
-        mean = np.mean(list(hood.values()), 0)
-        bar = np.array([0, mean[1] + .004, mean[2] - .082])
-        if self.aero:                                         # a low bar under the elbows
-            elbows = z["elbows"].astype(float)
-            pads = {s: elbows[i] - [0, .052, -.035] for i, s in enumerate((1, -1))}
-            bar = np.array([0, elbows[:, 1].mean() - .135, elbows[:, 2].mean() + .075])
-        steer = np.array([0, math.sin(math.radians(73)), -math.cos(math.radians(73))])
-        stem = np.array([0, bar[1] - .012, bar[2] - .10])
-        crown = stem - steer * (stem[1] - self.fork_y) / steer[1]
-        crown[2] = np.clip(crown[2], .37, .56)
-        self.FRONT = np.array([0, self.RADIUS, crown[2] + .043 + (self.fork_y - self.RADIUS) / math.tan(math.radians(73))])
-        head_top = crown + steer * np.clip((stem[1] - self.fork_y) / steer[1] - .035, .10, .24)
         tube([crown + steer * .015, head_top], [.026, .022], paint)
         tube([self.bb, crown + steer * .045], [.029, .026], paint)
         tube([seat_top - lean * .015, head_top - steer * .03], [.016, .020], paint)
@@ -720,7 +705,7 @@ class Bike:
         tube([self.bb - [.045, 0, 0], self.bb + [.045, 0, 0]], .024, carbon)
         for s in (-1, 1):
             tube([self.bb + [s * .030, 0, -.02], self.bb + [s * .045, .02, -.12], self.REAR + [s * .066, 0, 0]], [.015, .011, .008], paint, smooth=True)
-            tube([seat_top - lean * .16 + [s * .012, 0, 0], self.REAR + [s * .040, .28, .09], self.REAR + [s * .066, 0, 0]], [.010, .008, .007], paint, smooth=True)
+            tube([seat_top - lean * .10 + [s * .012, 0, 0], .55 * (seat_top - lean * .10) + .45 * self.REAR + [s * .036, 0, 0], self.REAR + [s * .066, 0, 0]], [.010, .008, .007], paint, smooth=True)
             tube([crown + [s * .012, .004, 0], crown + [s * .038, -.03, .002], self.FRONT + [s * .050, 0, 0]], [.017, .015, .008], paint, smooth=True)
         # bar and stem, from the hands
         points = []
@@ -741,8 +726,7 @@ class Bike:
             tube([[s * half, bar[1] - .002, bar[2] + .045], h - along * .01, h + along * .045, h + along * .066 + [0, .022, 0]], [.017, .0175, .017, .013], rubber, smooth=True)
             tube([h + along * .055, h + along * .078 + [0, -.05, 0], h + along * .06 + [0, -.115, -.012]], [.007, .006, .005], carbon, smooth=True)
         tube(points[0][::-1] + points[1], .0148, carbon if self.aero else rubber, "bar", smooth=True)
-        stem = crown + steer * max((stem[1] - self.fork_y) / steer[1], .12)
-        tube([head_top, stem + steer * .018], .0185, carbon)
+        tube([head_top, stem + steer * .018], .0165, carbon)
         tube([stem, bar], [.0165, .0165], carbon)
         # wheels
         self.wheels = [self.wheel(c, rear) for c, rear in ((self.REAR, True), (self.FRONT, False))]
@@ -776,12 +760,12 @@ class Bike:
 
     def wheel(self, centre, rear):
         parts = [tube(ring([0, 0, 0], self.RADIUS - .0125), .0125, self.rubber, closed=True), tube([[-.055, 0, 0], [.055, 0, 0]], .016 if rear else .012, self.carbon)]
-        r = np.array([self.RADIUS - .024, self.RADIUS - .035, self.RADIUS - .068 if not self.aero else .03 if rear else self.RADIUS - .10])          # deep rim, or a disc
+        r = np.array([self.RADIUS - .024, self.RADIUS - .035, self.RADIUS - .056 if not self.aero else .03 if rear else self.RADIUS - .078])          # deep rim, or a disc
         a = np.linspace(0, 2 * np.pi, 73)[:-1]
         profile = [(r[0], .010), (r[1], .0125), (r[2], .002), (r[2], -.002), (r[1], -.0125), (r[0], -.010)]
         rows = np.concatenate([np.stack([np.full(72, x), q * np.cos(a), q * np.sin(a)], 1) for q, x in profile])
         m = len(profile)
-        parts.append(mesh_object("rim", rows, [(72 * i + k, 72 * i + (k + 1) % 72, 72 * ((i + 1) % m) + (k + 1) % 72, 72 * ((i + 1) % m) + k) for i in range(m) for k in range(72)], self.carbon))
+        parts.append(mesh_object("rim", rows, [(72 * i + k, 72 * i + (k + 1) % 72, 72 * ((i + 1) % m) + (k + 1) % 72, 72 * ((i + 1) % m) + k) for i in range(m) for k in range(72)], self.rim))
         for k in range(0 if self.aero and rear else 20):
             t, s = 2 * np.pi * k / 20, 1 if k % 2 else -1
             hub = np.array([s * .025, .018 * math.cos(t + .8 * s), .018 * math.sin(t + .8 * s)])

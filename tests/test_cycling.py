@@ -118,7 +118,9 @@ def test_time_trial_position(body, index):
     p = drawn("cycling_aero", index)
     clip = cycling.ride(body, p, seed=index)
     c = clip["checks"]
-    assert c["valid"] and c["trunk_angle"] == pytest.approx(p["bike"]["trunk_angle"], abs=2.5)
+    # pads cannot go below the front of a real frame: there, a small rider sits higher than asked
+    lowest = c["bike"]["pads_above_bar"] < .035
+    assert c["valid"] and -2.5 < c["trunk_angle"] - p["bike"]["trunk_angle"] < (12 if lowest else 3.5)
     assert c["elbow_flexion"] == pytest.approx(p["bike"]["elbow_flexion"], abs=5)      # it also depends on where the pads are
     elbows = clip["joints"][:, [clip["joint_names"].index(f"{s}_lowarm") for s in "lr"]]
     assert np.abs(elbows - elbows.mean(0)).max() < .008                      # they stay on the pads
@@ -139,3 +141,15 @@ def test_out_of_the_saddle(body, index):
 def test_nobody_stands_on_the_pads(body):
     with pytest.raises(ValueError):
         cycling.ride(body, drawn("cycling_aero", 0, standing=True), seed=0)
+
+
+@pytest.mark.parametrize("kind", ["cycling", "cycling_aero", "cycling_standing"])
+@pytest.mark.parametrize("height", [1.56, 1.92])
+def test_the_bike_fits_the_rider(body, kind, height):
+    p = params.sample(params.load(kind), 5, 1)
+    p["body"]["height"], p["motion"]["duration"] = height, 2
+    c = cycling.ride(body, p, seed=1)
+    m, crank = c["checks"]["bike"], c["settings"]["bike"]["crank_length"]
+    assert c["checks"]["odd_bike"] == []
+    assert .96 < m["wheelbase"] < 1.05 and -.09 < m["bar_below_saddle"] < .26
+    assert crank <= .1675 if height < 1.6 else crank >= .1725

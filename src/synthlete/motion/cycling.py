@@ -1,13 +1,14 @@
 """A cyclist, built from bike-fitting numbers. No video and no recorded pose is used.
 
-The rider comes first: the saddle and the bar are placed so that this body reaches the requested angles, as a fitter
-would do. Then the pedals turn, the feet follow them, the hands stay on the bar, and small natural variations are added.
+The saddle and the bar are placed so that this body reaches the requested angles, as a fitter would do, on a frame of the
+right size: when an angle asks for a bar that no real bike has, the rider gives way, not the bike. Then the pedals turn, the feet follow them, the hands stay on the bar, and small natural variations are added.
 """
 from __future__ import annotations
 
 import numpy as np
 import torch
 
+from .. import bicycle
 from ..body.mhr import MHRBody, solve
 from .defaults import AERO, CYCLING as DEFAULTS, STANDING
 
@@ -54,6 +55,11 @@ def settings(params: dict) -> dict:
     for group, values in DEFAULTS.items():
         values = {**values, **(AERO if aero else {}).get(group, {}), **(STANDING if standing else {}).get(group, {})}
         out[group] = {**values, **{k: v for k, v in params.get(group, {}).items() if k in values}}
+    asked, height = params.get("bike", {}), out["body"]["height"]                        # a tall rider has longer cranks and sits further back
+    if "crank_length" not in asked:
+        out["bike"]["crank_length"] = bicycle.crank_length(height)
+    if "saddle_setback" not in asked:
+        out["bike"]["saddle_setback"] = bicycle.setback(height, out["bike"]["saddle_setback"])
     return out
 
 
@@ -103,6 +109,22 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
             p[:, arm_i[c]] = x[:, 5:]
         return p
 
+    seat_at, room = None, None                                     # known once the saddle is placed
+
+    def bar_at(k):
+        """Height of the bar (aero: of the pads) and its place along the bike, for these hands."""
+        at = (k[:, arm["l"][1]] if aero else .5 * (k[:, arm["l"][3]] + k[:, arm["l"][4]])) + seat_at - k[:, hips].mean(1)
+        y, z = (at[:, 1] - .052, at[:, 2] + .035) if aero else (at[:, 1] - .008, at[:, 2] - .077)
+        return y, bicycle.ahead(y, z)
+
+    def bike_fits(k):
+        """Pulls the hands (aero: the elbows) towards a place that a bike of this size can reach."""
+        if room is None:
+            return []
+        y, z = bar_at(k)
+        over = [room["low"] - y, y - room["high"], room["near"] - z, z - room["far"]]          # soft limits: hard ones make the solver jump around them
+        return [torch.nn.functional.softplus(v / .006) * .006 * 120 for v in over] + [(y - .5 * (room["low"] + room["high"])) * 2, (z - .5 * (room["near"] + room["far"])) * 2]
+
     def upper(x, _):
         k = fk(with_upper(x))
         trunk = k[:, shoulders].mean(1) - k[:, hips].mean(1)
@@ -118,17 +140,17 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
             return torch.stack([
                 (_pitch(trunk) - bike["trunk_angle"]) * .2, (_bend(S, E, W) - bike["elbow_flexion"]) * .25, (_pitch(fore) - bike["forearm_tilt"]) * .1,
                 (W[:, 0] - bike["hand_width"] / 2) * 25, (E[:, 0] - bike["pad_width"] / 2) * 25, (_pitch(gaze) - mo["gaze"]) * .05,
-                (1 - across[:, 1]) * 2, *((along - want).unbind(1)),
+                (1 - across[:, 1]) * 2, *((along - want).unbind(1)), *bike_fits(k),
                 *(((x - start) * T([2., 1., 1., .5, .5, 1.5, 1.5, .1, .1, .1, .02, .15, .5, .5])).unbind(1))], 1)
         return torch.stack([
             (_pitch(trunk) - bike["trunk_angle"]) * .2,
             (_bend(S, E, W) - bike["elbow_flexion"]) * .1,
-            (_pitch(trunk) - _pitch(reach) - bike["arm_angle"]) * .1,
+            (_pitch(trunk) - _pitch(reach) - (bike["arm_angle"] or 82.)) * (.1 if bike["arm_angle"] or room is None else 0.),
             (W[:, 0] - bike["hand_width"] / 2) * 25,
             (E[:, 0] - .5 * (S[:, 0] + W[:, 0]) - .02) * 12,
             torch.relu(E[:, 1] - .5 * (S[:, 1] + W[:, 1]) + .01) * 15,
             (_pitch(gaze) - mo["gaze"]) * .05,
-            (1 - across[:, 1]) * 2, *((along - want).unbind(1)),
+            (1 - across[:, 1]) * 2, *((along - want).unbind(1)), *bike_fits(k),
             *(((x - start) * T([.4, 1., 1., .8, .8, 1.5, 1.5, .3, .3, .1, .02, .15, .5, .5])).unbind(1))], 1)
 
     x = solve(upper, start[None], low, high, 60, max_step=.15)
@@ -228,20 +250,35 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
         return np.mean(flexion)
 
     # saddle height that gives the requested knee flexion, found together with the foot pitch
-    def fit_height(height, knee_wanted):
-        one_turn(height, 30)
+    def fit_height(height, knee_wanted, again=False, close=.2):
+        one_turn(height, 8 if again else 30)
         for step in range(25):
             gap = knee_wanted - one_turn(height, 6)
-            if step > 5 and abs(gap) < .2:
+            if step > (5 if close < 1 else 2) and abs(gap) < close:          # the foot pitch settles too
                 break
             height -= float(np.clip(gap / 550., -.02, .02))           # about 4 to 6 degrees per centimetre
         return height
 
-    saddle_y = fit_height(BB_HEIGHT + .42 * cfg["body"]["height"], bike["knee_flexion_min"])
-    seat = np.array([0., saddle_y, -bike["saddle_setback"]])          # middle of the hips on the saddle
     under = (v0 * s).cpu().numpy(), (k0[hips].mean(0)).cpu().numpy()
     under = (np.abs(np.abs(under[0][:, 0]) - .0475) < .0275) & (under[0][:, 1] > under[1][1] - .14) & (under[0][:, 1] < under[1][1] + .02) & (under[0][:, 2] < under[1][2])
-    saddle_top = saddle_y + float((body.vertices(base[None], identity)[0] * s - still[hips].mean(0))[T(under).bool(), 1].min())
+    under, saddle_y = T(under).bool(), BB_HEIGHT + .42 * cfg["body"]["height"]
+    for turn in range(3):                                             # saddle, then hands within reach of the bike, then saddle again
+        saddle_y = fit_height(saddle_y, bike["knee_flexion_min"], again=turn > 0, close=.2 if turn == 2 else 2.)
+        seat = np.array([0., saddle_y, -bike["saddle_setback"]])      # middle of the hips on the saddle
+        saddle_top = saddle_y + float((body.vertices(base[None], identity)[0] * s - still[hips].mean(0))[under, 1].min())
+        if turn < 2:
+            seat_at, room = T(seat), bicycle.reach(cfg["body"]["height"], saddle_top, BB_HEIGHT, aero)
+            near, far, slide = room["near"], room["far"], .03 if turn == 0 and "saddle_setback" not in params.get("bike", {}) else 0.
+            room |= {"near": near - slide, "far": far + slide}
+            x = solve(upper, x, low, high, 60, damping=.05, max_step=.08)
+            base = with_upper(x)[0]
+            still = fk(base[None])[0]
+            if slide:                                                 # a fitter slides the saddle before looking for another stem
+                z = float(bar_at(still[None])[1])
+                bike["saddle_setback"] += float(np.clip(z - np.clip(z, near + .005, far - .005), -slide, slide))
+                middle = np.array([0., 0., -bike["saddle_setback"]])
+            turn_p = base[None].repeat(len(turn_deg), 1)
+            turn_p[:, root] += T(rot)
     middle = seat
     if standing:                                                      # same bike, the rider gets up: the hands stay where they were
         held, off_saddle = still + T(seat) - still[hips].mean(0), True
@@ -338,16 +375,20 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
         "largest_step_deg": float(torch.rad2deg((P[1:, 3:68] - P[:-1, 3:68]).abs().max())) * fps / 30.,
         "bmi": body.bmi(shape[None], identity), "saddle_height": saddle_y - BB_HEIGHT, "height": float(cfg["body"]["height"]),
     }
+    hands = np.stack([fixed[hand_j[c]][0].cpu().numpy() for c in ("l", "r")])
+    knuckles = np.stack([fixed[hand_j[c][1:]].mean(0).cpu().numpy() for c in ("l", "r")])
+    elbows = np.stack([fixed[arm[c][1]].cpu().numpy() for c in ("l", "r")])
+    checks["bike"] = bicycle.build(cfg["body"]["height"], BB_HEIGHT, saddle_top + .010, seat[2], hands, knuckles, elbows if aero else None)["measures"]
+    checks["odd_bike"] = bicycle.odd(checks["bike"])
     # some draws ask for the impossible, for instance a very high saddle with the heel down
-    checks["valid"] = bool(checks["pedal_error_mm"] < 8 and checks["hand_error_mm"] < 2 and checks["knee_flexion_min"] > 5)
+    checks["valid"] = bool(not checks["odd_bike"] and checks["pedal_error_mm"] < 8 and checks["hand_error_mm"] < 2 and checks["knee_flexion_min"] > 5)
     carried = {name: (v * s + move[:, 0]).cpu().numpy() for name, v in body.bone_landmarks(P, shape, identity).items()}
     rest = shape.clone()
     rest_move = T([0., -sole, 0.])
     standing = {name: (v[0] * s + rest_move).cpu().numpy() for name, v in body.bone_landmarks(rest[None], rest, identity).items()}
     truth = {"landmarks": carried, "standing": standing, "axes": {k_: v.cpu().numpy() for k_, v in body.hinge_axes(rest).items()}}
-    knuckles = np.stack([fixed[hand_j[c][1:]].mean(0).cpu().numpy() for c in ("l", "r")])
     return {"truth": truth, "rest": (v0 * s + rest_move).cpu().numpy(), "rest_joints": (k0 + rest_move).cpu().numpy(), "joint_names": body.joints,
             "knuckles": knuckles, "sport": "cycling", "vertices": verts.cpu().numpy(), "faces": body.faces, "joints": k.cpu().numpy(), "crank_angle": theta, "fps": fps,
-            "hands": np.stack([fixed[hand_j[c]][0].cpu().numpy() for c in ("l", "r")]), "elbows": np.stack([fixed[arm[c][1]].cpu().numpy() for c in ("l", "r")]),
+            "hands": hands, "elbows": elbows,
             "saddle": seat, "saddle_top": np.array([saddle_top]), "bike_lean": lean,
             "settings": cfg, "checks": checks}
