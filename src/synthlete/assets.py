@@ -1,9 +1,11 @@
 """Download what Synthlete needs from the official sources. Nothing is redistributed here."""
 from __future__ import annotations
 
+import http.client
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -34,8 +36,16 @@ def _bones(model: Path) -> list[str]:
 def _fetch(url: str, target: Path) -> None:
     if target.exists():
         return
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "synthlete"}), timeout=60) as answer:
-        data = answer.read()
+    for wait in (2, 5, 15, 30, None):         # a busy server or a short cut in the network
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "synthlete"}), timeout=60) as answer:
+                data = answer.read()
+            break
+        except (OSError, http.client.HTTPException) as problem:
+            code = getattr(problem, "code", 500)
+            if wait is None or (code < 500 and code not in (408, 429)):          # a missing page will not come back
+                raise
+            time.sleep(wait)
     part = target.with_suffix(target.suffix + ".part")
     part.write_bytes(data)
     part.replace(target)                      # a file that exists is a complete file
