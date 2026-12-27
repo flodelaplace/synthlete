@@ -25,7 +25,7 @@ def settings(params: dict) -> dict:
 
 def usual_contact(speed: float) -> float:
     """Contact time in seconds, shorter when running faster."""
-    return .245 * (3.3 / speed) ** .62
+    return .235 * (3.3 / speed) ** .62
 
 
 def _swing(u: np.ndarray, knots, values, slopes) -> np.ndarray:
@@ -184,7 +184,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
         return k.cpu().numpy().astype(float) + centre[:, None], rot, centre
 
     ahead = .36 * speed * contact
-    leave = np.radians(np.interp(speed, [2, 3.3, 6], [56, 62, 69]) + 16 * push)
+    leave = np.radians(np.interp(speed, [2, 3.3, 6], [50, 55, 62]) + 16 * push)
 
     def stance_side(c, at, k):
         """Foot of leg c during its contact number k: pitch, point under the ball (y, z), toe bend."""
@@ -211,7 +211,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
             far.append(share.max())
             ends.append((share[0], share[-1]))
         gap, (first, last) = mo["stance_knee"] - np.mean(flex), np.mean(ends, 0)
-        too_long = max(far) - .9945
+        too_long = max(far) - .992
         if turn < 40:
             ahead += float(np.clip(.25 * (last - first), -.02, .02))
         elif turn == 40:
@@ -251,7 +251,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
             soft = lambda v, limit: float(np.clip(v, -limit, limit))
             thigh = _swing(u, [0, .74, 1], [a[0, 1], lift_thigh * wobble[0], b[0, 0]], [soft(slope(a, 0), 2.), 0, soft(slope(b, 0), 1.6)])
             knee = _swing(u, [0, .40, .93, 1], [a[1, 1], lift_knee * wobble[1], max(np.radians(7), b[1, 0] - .06), b[1, 0]], [soft(slope(a, 1), 5.), 0, 0, soft(slope(b, 1), 2.)])
-            ankle = _swing(u, [0, .45, .80, 1], [a[2, 1], np.radians(8), np.radians(-3), b[2, 0]], [soft(slope(a, 2), 2.), 0, 0, soft(slope(b, 2), 1.)])
+            ankle = _swing(u, [0, .45, .80, 1], [a[2, 1], np.radians(8), np.radians(-3), b[2, 0]], [soft(slope(a, 2), .7), 0, 0, soft(slope(b, 2), 1.)])
             dy, dz = legs[c].reach(thigh, knee)
             pitch[c][fly] = ankle - thigh + knee
             ay, az = H[fly, i, 1] + dy, H[fly, i, 2] + dz

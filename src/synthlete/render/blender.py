@@ -807,8 +807,9 @@ def tiled(name, one, two, joint, width, height, gap, rough=.8, flat=False):
 class Scenery:
     LOOP = 96.
 
-    def __init__(self, scene, rng, half_x=5., half_z=6.):
+    def __init__(self, scene, rng, half_x=5., half_z=6., seats=()):
         self.moving, self.belt = [], []
+        self.seen_from = {s: max([s * p[0] for p in seats], default=0.) for s in (-1, 1)}         # how far the cameras stand on each side
         outside = scene in ("road", "track", "path")
         sc = bpy.context.scene
         world = bpy.data.worlds.new("world")
@@ -1176,6 +1177,8 @@ class Scenery:
             tree.hide_render = True
             trees.append(tree)
         for side, near, far, count in bands:
+            back = max(0., self.seen_from[side] + 4.2 - near)  # behind the cameras: none inside a tree, no branch in the way
+            near, far = near + back, far + back
             for z in np.linspace(-loop / 2, loop / 2, count, endpoint=False) + rng.uniform(-1.2, 1.2, count):
                 e, x = rng.uniform(.8, 1.35), side * rng.uniform(near, far)
                 self.copy(trees[rng.integers(4)], [x, 0, z], e, rng.uniform(0, 6.28), z)
@@ -1237,7 +1240,7 @@ def main(folder, xray=False, frames=None):
     scene = look.get("scene", "studio")
     seats = [c["position"] for c in clip.get("cameras", [])] or clip["camera_path"]["position"]
     far = np.abs(np.array(seats)).max(0)
-    scenery = Scenery(scene, rng, max(5., far[0] + .7), max(6., far[2] + .7, clip.get("run_end", 0.) + 2.))
+    scenery = Scenery(scene, rng, max(5., far[0] + .7), max(6., far[2] + .7, clip.get("run_end", 0.) + 2.), seats)
     if clip.get("treadmill"):
         scenery.treadmill(rng, clip["deck"])
     athlete = Athlete(z, look, xray)

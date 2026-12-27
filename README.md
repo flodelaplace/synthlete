@@ -130,9 +130,13 @@ improve a result.
 
 ## Running
 
+![A runner on a trail, the OpenSim skeleton and the joint angles](docs/running.gif)
+
 ![Twelve runners drawn at random](docs/runners.jpg)
 
 *Twelve runners drawn at random with the default settings. None was picked or removed.*
+
+![The page with a runner](docs/page_running.png)
 
 **Places.** On a treadmill in a clinic, a gym, at home or in the laboratory. Across the laboratory, for real. On an athletics
 track, a trail or a road.
