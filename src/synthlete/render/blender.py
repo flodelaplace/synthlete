@@ -999,13 +999,18 @@ def use_gpu(scene):
 def main(folder, xray=False, frames=None):
     folder = Path(folder)
     z, clip = dict(np.load(folder / "clip.npz")), json.loads((folder / "clip.json").read_text())
-    look, quality = clip["look"], clip["render"]
+    look, quality = clip["look"], dict(clip["render"])
+    zoom = 1.
+    if xray and frames is None and quality["width"] > 960:     # shown small, next to the video
+        zoom = 960 / quality["width"]
+        quality = {**quality, "width": 960, "height": round(quality["height"] * zoom), "samples": min(16, quality["samples"])}
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     device = use_gpu(sc)
     sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.max_bounces, sc.cycles.transparent_max_bounces = quality["samples"], True, 5, 24
     sc.cycles.denoising_use_gpu = device != "CPU"
+    sc.cycles.use_adaptive_sampling, sc.cycles.adaptive_threshold, sc.cycles.adaptive_min_samples = True, .05, 8       # a third faster, same picture
     sc.render.use_persistent_data, sc.render.threads_mode, sc.render.threads = True, "FIXED", quality.get("threads", 6)
     sc.view_settings.view_transform = "AgX"
     sc.render.resolution_x, sc.render.resolution_y = quality["width"], quality["height"]
@@ -1038,7 +1043,7 @@ def main(folder, xray=False, frames=None):
         """OpenCV camera (x right, y down, z ahead) to Blender (x right, y up, z behind)."""
         axes = B @ np.array(rotation).T @ np.diag([1., -1., -1.])
         eye.matrix_world = Matrix([[*axes[a], to_blender(position)[a]] for a in range(3)] + [[0, 0, 0, 1]])
-        cam.lens = lens / quality["width"] * 36.
+        cam.lens = lens * zoom / quality["width"] * 36.
         scenery.clear_view(float(position[0]))
     for i in frames if frames is not None else range(clip["pictures"]):
         for delay, together in groups.items():

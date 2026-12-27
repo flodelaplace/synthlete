@@ -56,8 +56,12 @@ Move the settings, turn the athlete around, press **Make the video**. The page r
 synthlete generate cycling -n 10 --seed 1          # ten random riders
 synthlete generate my_settings.yaml -n 10          # with your own settings
 synthlete photo cycling -n 12                      # pictures only, to look before rendering
-synthlete generate cycling --sweep camera.azimuth=30,60,90     # same rider, only the viewpoint changes
+synthlete generate cycling --sweep camera.azimuth=30:90:15     # same rider, only the viewpoint changes
+synthlete generate cycling --cameras 4 --desync 0.3            # four fixed cameras, not quite started together
 ```
+
+A clip of 8 seconds at 720p takes about 5 to 10 minutes on a laptop with an RTX 3500 Ada (1 to 2 seconds per picture),
+and half as much again with the review video. `--no-review` skips it, `--quality preview` is about three times faster.
 
 Each clip is a folder:
 
@@ -68,8 +72,50 @@ Each clip is a folder:
 | `review.mp4` | Video, skeleton and curves together, to check with your own eyes |
 | `model.osim`, `markers.trc` | The scaled OpenSim model and the landmarks, to run your own analysis |
 | `points.npz` | Joint centres in 3D (metres) and in the picture (pixels) |
-| `camera.json` | Lens, position and orientation of the camera for every picture |
+| `camera.json` | Lens, position and orientation of the camera for every picture (one camera) |
+| `videos/`, `calibration/`, `views.mp4` | With several cameras: one video each, the matrices, and all the views together |
 | `settings.yaml` | Everything needed to make the same clip again |
+
+### Make a batch
+
+Random draws and grids can be mixed. This makes 5 athletes × 3 viewpoints × 2 kinds of clothes = 30 clips:
+
+```bash
+synthlete generate cycling -n 5 --sweep camera.azimuth=30,60,90 --sweep look.fit=tight,loose
+```
+
+The same in a settings file is `azimuth: {each: [30, 60, 90]}`, and in the page the button **All of**. Each athlete keeps
+the same body, movement and place through all the variants, so a difference comes from the setting alone. `index.csv` lists
+every clip with its settings. Stop when you like: the same command goes on where it stopped.
+
+### Several cameras, as in a laboratory
+
+![Four fixed cameras in a laboratory](docs/multicamera.jpg)
+
+```yaml
+cameras: {count: 4, distance: 3.4, height: 1.2, desync: 0.3}   # spread all around
+```
+```yaml
+cameras:                                                        # or one by one
+  - {azimuth: 45, distance: 3.4, height: 1.2}
+  - {azimuth: -45, distance: 3.4, height: 1.2, delay: 0.12}     # starts 0.12 s late
+```
+
+In the page, drag the cameras on a plan. Up to 24 fixed cameras film the same instant of the same movement. With a start
+delay, each camera sees the movement at its own time, down to a fraction of a picture, to test synchronisation too.
+`calibration/` then holds the exact matrices:
+
+| File | For |
+|---|---|
+| `Calib.toml` | [Pose2Sim](https://github.com/perfanalytics/pose2sim). Anipose and FreeMoCap use the same layout, not tested here |
+| `easymocap/intri.yml`, `extri.yml` | EasyMocap |
+| `qualisys/calibration.qca.txt` | Software that reads Qualisys calibrations |
+| `cameras.json` | Plain K, R, t and projection matrices, OpenCV convention |
+| `synchronisation.csv` | When each camera really started: the answer to find |
+
+The clip folder has the `videos/` and `calibration/` folders of a Pose2Sim project. Its Z-up axes were chosen so that what
+Pose2Sim triangulates lands in the axes of `markers.trc` and `angles.mot`. We read the first three files back with the code
+of Pose2Sim and found the same matrices.
 
 ### Score a method
 
@@ -98,7 +144,10 @@ The same seed always gives the same rider, and changing one setting leaves the o
 ![Same rider, four viewpoints](docs/viewpoints.jpg)
 ![Same rider, three builds](docs/builds.jpg)
 ![Same rider, three cameras: tripod, following vehicle, drone](docs/cameras.jpg)
-![Seven haircuts](docs/hair.jpg)
+![Haircuts](docs/hair.jpg)
+![The same rider in tight and in loose clothes](docs/clothes.jpg)
+
+Loose clothes are simulated: they hang, fold and swing with the movement. They never change the true angles.
 
 <!-- settings -->
 <details><summary><b>All the settings</b></summary>
@@ -142,11 +191,12 @@ The same seed always gives the same rider, and changing one setting leaves the o
 | `camera.type` | tripod, handheld, car, roadside, drone | Camera |
 | `camera.fps` | 25, 30, 50, 60 | Frames per second |
 | **Look** | | |
-| `look.scene` | studio, clinic, gym, home, workshop, road | Scenery |
+| `look.scene` | studio, lab, clinic, gym, home, workshop, road | Scenery |
 | `look.skin` | very_light, light, medium, dark, very_dark | Skin |
-| `look.hair` | bald, shaved, short, bob, ponytail, bun, long | Hair |
+| `look.hair` | bald, shaved, short, curly, bob, ponytail, bun, long | Hair |
 | `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
 | `look.outfit` | black, white, bright, long_sleeves | Outfit |
+| `look.fit` | tight, loose | Clothes |
 | `look.helmet` | true, false | Helmet |
 | `look.helmet_colour` | black, white, red, blue, green | Helmet colour |
 
@@ -178,18 +228,20 @@ How it works:
 - The model has one joint in the back and none in the neck or the shoulder blades. Legs and pelvis are followed to a few
   millimetres, the arms less closely: use shoulder angles with care. In the review video, the skull is placed on the
   head of the avatar for the picture only.
-- Clothes are tight and do not flap. There is no motion blur yet.
+- Loose clothes do not catch the wind yet. There is no motion blur and no lens distortion yet.
 - Hand positions other than the hoods, and riding out of the saddle, are not there yet.
 
 ## Roadmap
 
 - [x] Cycling: body, movement, bike, places, cameras
 - [x] OpenSim truth and its precision
-- [x] Page, pictures, sweeps, review video
+- [x] Page, pictures, batches, review video
+- [x] Several fixed cameras with calibration files and start delays
+- [x] Loose clothes
 - [ ] Running
 - [ ] Riding out of the saddle, time trial position
 - [ ] A fixed public test set with a DOI
-- [ ] Loose clothes, motion blur, phone compression
+- [ ] Motion blur, lens distortion, phone compression
 
 ## Licences and thanks
 
