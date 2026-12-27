@@ -1,12 +1,15 @@
 """Small web server on this computer only. No other package needed."""
 from __future__ import annotations
 
+import io
+import itertools
 import json
 import queue
 import re
 import struct
 import threading
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,8 +18,9 @@ import numpy as np
 from .. import generate, params
 from .describe import page_settings
 
-FILES = {"review.mp4": "video/mp4", "video.mp4": "video/mp4", "angles.mot": "text/plain", "markers.trc": "text/plain", "model.osim": "application/xml",
+FILES = {"review.mp4": "video/mp4", "views.mp4": "video/mp4", "video.mp4": "video/mp4", "angles.mot": "text/plain", "markers.trc": "text/plain", "model.osim": "application/xml",
          "camera.json": "application/json", "settings.yaml": "text/plain", "points.npz": "application/octet-stream"}
+ZIPS = {"calibration.zip": "calibration", "videos.zip": "videos"}      # made when asked for
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -52,13 +56,16 @@ class Studio:
     def order(self, config: dict, seed: int, count: int, quality: str) -> list[str]:
         if quality not in generate.QUALITY or not 1 <= count <= 500:
             raise ValueError("wrong quality or number of clips")
-        names = []
-        for i in range(count):
-            name = f"{config['sport']}_{seed}_{i:04d}"
+        names, clips = [], list(itertools.islice(params.batch(config, count, seed), 501))
+        if len(clips) > 500:
+            raise ValueError("more than 500 clips: use the command line for a batch of this size")
+        for c in clips:
+            generate.rig.expand(c[2], generate.CAMERA, 0)      # a wrong camera is said now, not in an hour
+        for name, i, settings, _ in clips:
             while name in self.jobs or (self.folder / name).exists():
                 name += "b"
             self.jobs[name] = {"name": name, "step": "waiting", "share": 0.}
-            self.waiting.put((name, params.sample(config, seed, i), seed * 100003 + i, quality))
+            self.waiting.put((name, settings, seed * 100003 + i, quality))
             names.append(name)
         return names
 
@@ -77,11 +84,20 @@ class Studio:
             if (path.parent / "review.mp4").exists() and self.jobs.get(path.parent.name, {}).get("step", "done") == "done":
                 info = json.loads(path.read_text())
                 out[path.parent.name] = {"name": path.parent.name, "step": "done", "share": 1., "look": info["look"], "checks": info["checks"],
-                                         "landmark_error_mm": info["landmark_error_mm"], "files": [f for f in FILES if (path.parent / f).exists()]}
+                                         "landmark_error_mm": info["landmark_error_mm"], "files": [f for f in FILES if (path.parent / f).exists()] + [z for z, part in ZIPS.items() if (path.parent / part).is_dir()]}
         return [j for j in self.jobs.values() if j["name"] not in out] + list(out.values())
 
 
-def handler(studio: Studio, port: int):
+def start(name: str) -> dict:
+    """Settings shown first. The page moves cameras one by one, so a ring is written out."""
+    config = params.load(name)
+    if config.get("cameras"):
+        plain = params.sample(config, 0, 0)
+        config["cameras"] = [{k: c[k] for k in ("name", "azimuth", "distance", "height", "field_of_view", "delay")} for c in generate.rig.expand(plain, generate.CAMERA, 0)]
+    return config
+
+
+def handler(studio: Studio, port: int, config: str = "cycling"):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -107,7 +123,7 @@ def handler(studio: Studio, port: int):
             if path == "/":
                 return self.answer((Path(__file__).parent / "page.html").read_bytes(), "text/html; charset=utf-8")
             if path == "/api/settings":
-                return self.json({"groups": page_settings(), "config": params.load("cycling")})
+                return self.json({"groups": page_settings(), "config": start(config)})
             if path == "/api/clips":
                 return self.json(studio.clips())
             parts = path.strip("/").split("/")
@@ -115,6 +131,12 @@ def handler(studio: Studio, port: int):
                 file = studio.folder / parts[1] / parts[2]
                 if file.exists():
                     return self.send_file(file, FILES[parts[2]])
+            if len(parts) == 3 and parts[0] == "clips" and _NAME.fullmatch(parts[1]) and parts[2] in ZIPS and (studio.folder / parts[1] / ZIPS[parts[2]]).is_dir():
+                data, root = io.BytesIO(), studio.folder / parts[1] / ZIPS[parts[2]]
+                with zipfile.ZipFile(data, "w") as z:
+                    for file in sorted(f for f in root.rglob("*") if f.is_file()):
+                        z.write(file, file.relative_to(root.parent))
+                return self.answer(data.getvalue(), "application/zip")
             return self.json({"error": "not found"}, 404)
 
         def send_file(self, file: Path, kind: str):
@@ -147,8 +169,9 @@ def handler(studio: Studio, port: int):
     return Handler
 
 
-def run(port: int = 8600, folder="clips", browser: bool = True) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler(Studio(folder), port))
+def run(port: int = 8600, folder="clips", browser: bool = True, config: str = "cycling") -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler(Studio(folder), port, config))
+    start(config)
     print(f"Synthlete: http://127.0.0.1:{port}   (Ctrl+C to stop)")
     if browser:
         threading.Timer(.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()

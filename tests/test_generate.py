@@ -1,7 +1,9 @@
+import io
 import json
 import threading
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import ThreadingHTTPServer
 
 import numpy as np
@@ -68,6 +70,11 @@ def test_server(tmp_path):
     assert ask("/clips/a_1/angles.mot") == (200, b"0123456789")
     assert ask("/clips/../secret")[0] == 404 and ask("/clips/a_1/other")[0] == 404
     assert ask("/", host="example.com")[0] == 403                                  # another site must not reach it
+    (clip / "calibration").mkdir()
+    (clip / "calibration" / "Calib.toml").write_text("x")
+    assert zipfile.ZipFile(io.BytesIO(ask("/clips/a_1/calibration.zip")[1])).namelist() == ["calibration/Calib.toml"]
+    crowd = params.load("cycling") | {"cameras": [{"azimuth": 0}]}
+    assert ask("/api/generate", data=json.dumps({"config": crowd, "seed": 1, "count": 1, "quality": "preview"}).encode())[0] == 400
     body = json.dumps({"config": params.load("cycling"), "seed": 1, "count": 1, "quality": "best"}).encode()
     assert ask("/api/generate", data=body, kind="text/plain")[0] == 403 and ask("/api/generate", data=body)[0] == 400
     web.shutdown()

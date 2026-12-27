@@ -26,6 +26,8 @@ summary{padding:12px 16px;cursor:pointer;font-weight:650}
 .value output{min-width:64px;text-align:right}
 input[type=number],select{font:inherit;color:inherit;background:var(--ground);border:1px solid var(--line);border-radius:6px;padding:5px 7px;width:86px}
 select{width:auto}
+.list{font:inherit;color:inherit;background:var(--ground);border:1px solid var(--line);border-radius:6px;padding:5px 7px;flex:1;min-width:0}
+[hidden]{display:none!important}
 small{color:var(--soft)}
 button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:7px;padding:7px 14px;cursor:pointer}
 button:hover{border-color:var(--accent)}
@@ -44,6 +46,9 @@ canvas{display:block;width:100%;height:min(56vh,560px);touch-action:none;cursor:
 .clip video{display:block;width:100%;background:#000}
 .clip .foot{padding:12px 16px;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
 .clip a{color:var(--accent)}
+.plan{width:100%;height:auto;background:var(--view);border-radius:8px;touch-action:none;display:block}
+.plan .dot{cursor:grab}.plan text{font:600 13px system-ui,sans-serif;fill:var(--accent-ink);pointer-events:none;text-anchor:middle}.plan .word{fill:var(--soft);font-weight:400}
+.cams{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr)) auto;gap:5px 6px;align-items:center;font-size:13px}.cams input{width:100%;padding:3px 5px}.cams button{padding:1px 8px}
 progress{flex:1;min-width:140px;height:8px;accent-color:var(--accent)}
 .error{color:#c43d2b;white-space:pre-wrap}
 @media (max-width:860px){main{grid-template-columns:1fr}}
@@ -54,7 +59,7 @@ progress{flex:1;min-width:140px;height:8px;accent-color:var(--accent)}
   <h1>Synthlete</h1>
   <div class="row"><label>Athlete number <input type="number" id="seed" value="1" min="0" step="1"></label><button id="draw">Draw another</button></div>
   <div class="row push">
-    <label>Clips <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label>
+    <label>Athletes <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label><small id="total"></small>
     <label>Quality <select id="quality"><option value="preview">Preview, 360p</option><option value="standard" selected>Standard, 720p</option><option value="high">High, 1080p</option></select></label>
     <button id="yaml">Save settings</button>
     <button class="main" id="go">Make the video</button>
@@ -88,13 +93,13 @@ function numberRow(g, s) {
   const box = make("div", {className: "set"});
   const digits = Math.max(0, -Math.floor(Math.log10(s.step) + 1e-9)) + (s.step === .0025 ? 1 : 0);
   const show = v => `${(+v).toFixed(digits)}${s.unit ? (s.unit === "°" ? "" : " ") + s.unit : ""}`;
-  const middle = v => typeof v === "number" ? v : v && v.uniform ? (v.uniform[0] + v.uniform[1]) / 2 : v && v.normal ? v.normal[0] : v && v.choice ? v.choice[0] : s.default ?? (s.low + s.high) / 2;
+  const middle = v => typeof v === "number" ? v : v && v.uniform ? (v.uniform[0] + v.uniform[1]) / 2 : v && v.normal ? v.normal[0] : v && (v.choice || v.each) ? (v.choice || v.each)[0] : s.default ?? (s.low + s.high) / 2;
   const draw = () => {
     const v = read(), fixed = typeof v !== "object";
-    const mode = make("button", {textContent: fixed ? "Fixed" : "Random", className: fixed ? "" : "on", title: "Fixed value, or a new value for each athlete"});
+    const mode = make("button", {textContent: fixed ? "Fixed" : v.each ? "All of" : "Random", className: fixed ? "" : "on", title: "Fixed: one value. Random: a new value for each athlete. All of: one clip per value, for the same athlete"});
     mode.onclick = () => {
-      const m = middle(v), w = (s.high - s.low) * .15;
-      config[g][s.key] = fixed ? {uniform: [Math.max(s.low, m - w), Math.min(s.high, m + w)].map(x => +x.toFixed(4))} : +m.toFixed(4);
+      const m = middle(v), w = (s.high - s.low) * .15, round = x => +(Math.round(Math.max(s.low, Math.min(s.high, x)) / s.step) * s.step).toFixed(4);
+      config[g][s.key] = fixed ? {uniform: [round(m - w), round(m + w)]} : v.each ? round(m) : {each: [...new Set([round(m - w), round(m), round(m + w)])]};
       draw(); changed();
     };
     const line = make("div", {className: "value"});
@@ -103,6 +108,14 @@ function numberRow(g, s) {
       const slide = make("input", {type: "range", min: s.low, max: s.high, step: s.step, value: now, ariaLabel: s.label});
       slide.oninput = () => { config[g][s.key] = +slide.value; out.textContent = show(slide.value); changed(); };
       line.append(slide, out);
+    } else if (v.each) {
+      const list = make("input", {type: "text", value: v.each.join(", "), ariaLabel: `${s.label}, values separated by commas`, className: "list"});
+      list.onchange = () => {
+        const now = list.value.split(/[,;\s]+/).filter(Boolean).map(Number).filter(x => Number.isFinite(x)).map(x => Math.max(s.low, Math.min(s.high, x)));
+        if (now.length) config[g][s.key] = {each: [...new Set(now)]};
+        draw(); changed();
+      };
+      line.append(list, s.unit);
     } else if (v.choice) line.append(make("span", {textContent: "one of " + v.choice.map(show).join(", ")}));
     else {
       const ends = v.uniform ? v.uniform : [v.min ?? v.normal[0] - 2 * v.normal[1], v.max ?? v.normal[0] + 2 * v.normal[1]];
@@ -117,23 +130,80 @@ function numberRow(g, s) {
 }
 function choiceRow(g, s) {
   const box = make("div", {className: "set"}), chips = make("div", {className: "chips"});
-  const chosen = () => { const v = config[g][s.key]; return v === undefined ? s.choices.slice(0, 1) : v && v.choice ? v.choice : [v]; };
+  const chosen = () => { const v = config[g][s.key]; return v === undefined ? s.choices.slice(0, 1) : v && (v.choice || v.each) ? v.choice || v.each : [v]; };
+  const all = make("button", {title: "Random: one is drawn for each athlete. All of: one clip for each, for the same athlete"});
+  const label = () => { const v = config[g][s.key]; all.hidden = !(v && (v.choice || v.each)); all.textContent = v && v.each ? "All of" : "Random"; all.className = "on"; };
+  all.onclick = () => { const v = config[g][s.key]; config[g][s.key] = v.each ? {choice: v.each} : {each: v.choice}; label(); changed(); };
   s.choices.forEach(c => {
     const b = make("button", {textContent: nice(c)});
     const paint = () => { const on = chosen().includes(c); b.className = on ? "on" : ""; b.ariaPressed = on; };
     b.onclick = () => {
       let now = chosen().includes(c) ? chosen().filter(x => x !== c) : [...chosen(), c];
       if (!now.length) now = [c];
-      config[g][s.key] = now.length === 1 ? now[0] : {choice: now};
-      chips.childNodes.forEach(x => x.paint()); changed();
+      config[g][s.key] = now.length === 1 ? now[0] : {[config[g][s.key]?.each ? "each" : "choice"]: now};
+      chips.childNodes.forEach(x => x.paint()); label(); changed();
     };
     b.paint = paint; paint(); chips.append(b);
   });
-  box.append(make("div", {className: "name"}, s.label), chips, make("small", {textContent: "Several choices: one is drawn for each athlete"}));
+  label();
+  box.append(make("div", {className: "name"}, s.label, all), chips);
   return box;
 }
 let timer;
-const changed = () => { clearTimeout(timer); timer = setTimeout(preview, 700); };
+const changed = () => { clearTimeout(timer); timer = setTimeout(preview, 700); total(); };
+function total() {                                             // how many clips the settings ask for
+  let each = 1;
+  for (const values of Object.values(config)) if (values && typeof values === "object" && !Array.isArray(values)) for (const v of Object.values(values)) if (v && v.each) each *= v.each.length;
+  const n = each * (+$("count").value || 1), cams = config.cameras ? config.cameras.length : 1;
+  $("total").textContent = (each > 1 ? `× ${each} variants = ${n} clips` : "") + (cams > 1 ? ` · ${cams} cameras each` : "");
+  $("go").textContent = n > 1 ? `Make ${n} clips` : cams > 1 ? `Make ${cams} videos` : "Make the video";
+}
+
+// ---- several fixed cameras, seen from above. Azimuth: 0 = ahead of the athlete, 90 = on their left
+function camerasBox(single) {
+  const box = make("div", {className: "set"}), NS = "http://www.w3.org/2000/svg", SCALE = 38, MID = 180;
+  const svg = (tag, props, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in props) e.setAttribute(k, props[k]); e.append(...kids); return e; };
+  const base = () => { const c = config.camera, one = v => typeof v === "number" ? v : v?.uniform ? +((v.uniform[0] + v.uniform[1]) / 2).toFixed(2) : v?.each ? v.each[0] : undefined; return {distance: one(c.distance) ?? 3.4, height: one(c.height) ?? 1.2, field_of_view: one(c.field_of_view) ?? 62}; };
+  const evenly = n => { const b = config.cameras?.[0] ?? base(); config.cameras = Array.from({length: n}, (_, i) => ({azimuth: Math.round((45 + i * 360 / n + 180) % 360 - 180), distance: b.distance, height: b.height, field_of_view: b.field_of_view, delay: config.cameras?.[i]?.delay ?? 0})); };
+  const draw = () => {
+    const list = config.cameras;
+    single.forEach(e => e.hidden = !!list);
+    const pick = make("div", {className: "chips"});
+    [["One camera", !list, () => { delete config.cameras; }], ["Several fixed cameras", !!list, () => { if (!list) evenly(4); }]].forEach(([textContent, on, act]) => { const b = make("button", {textContent, className: on ? "on" : ""}); b.onclick = () => { act(); draw(); changed(); }; pick.append(b); });
+    if (!list) { box.replaceChildren(pick); return; }
+    const plan = svg("svg", {viewBox: "0 0 360 330", class: "plan", role: "group", "aria-label": "Cameras seen from above"});
+    for (const r of [2, 4]) plan.append(svg("circle", {cx: MID, cy: 165, r: r * SCALE, fill: "none", stroke: "var(--line)"}), Object.assign(svg("text", {x: MID + r * SCALE * .71 + 14, y: 165 - r * SCALE * .71 - 4, class: "word"}), {textContent: `${r} m`}));
+    plan.append(svg("line", {x1: MID, y1: 140, x2: MID, y2: 192, stroke: "var(--ink)", "stroke-width": 5, "stroke-linecap": "round"}), svg("path", {d: `M${MID - 7} 193 L${MID} 205 L${MID + 7} 193 Z`, fill: "var(--ink)"}), Object.assign(svg("text", {x: MID, y: 324, class: "word"}), {textContent: "ahead of the athlete"}));
+    const rows = make("div", {className: "cams"}, ...["", "Angle °", "Distance m", "Height m", "Delay s", ""].map(t => make("small", {textContent: t})));
+    list.forEach((c, i) => {
+      const dot = svg("g", {class: "dot"}), fov = svg("path", {fill: "var(--accent)", opacity: .14}), number = Object.assign(svg("text", {dy: 5}), {textContent: i + 1});
+      dot.append(svg("circle", {r: 13, fill: "var(--accent)"}), number);
+      const fields = [["azimuth", 1, -180, 180], ["distance", .1, 1.5, 6], ["height", .05, .1, 3], ["delay", .01, 0, 5]].map(([k, step, min, max]) => { const e = make("input", {type: "number", step, min, max, value: c[k], ariaLabel: `Camera ${i + 1}, ${k}`}); e.onchange = () => { c[k] = Math.max(min, Math.min(max, +e.value || 0)); e.value = c[k]; place(); changed(); }; return e; });
+      const place = () => {
+        const a = c.azimuth * Math.PI / 180, x = MID + Math.sin(a) * c.distance * SCALE, y = 165 + Math.cos(a) * c.distance * SCALE, h = c.field_of_view * Math.PI / 360, l = 46;
+        const back = Math.atan2(165 - y, MID - x), p = s => `${x + l * Math.cos(back + s * h)} ${y + l * Math.sin(back + s * h)}`;
+        dot.setAttribute("transform", `translate(${x} ${y})`); fov.setAttribute("d", `M${x} ${y} L${p(-1)} L${p(1)} Z`);
+        fields[0].value = c.azimuth; fields[1].value = c.distance;
+      };
+      dot.onpointerdown = e => {
+        dot.setPointerCapture(e.pointerId);
+        dot.onpointermove = m => { const p = new DOMPoint(m.clientX, m.clientY).matrixTransform(plan.getScreenCTM().inverse()), x = (p.x - MID) / SCALE, y = (p.y - 165) / SCALE; c.azimuth = Math.round(Math.atan2(x, y) * 180 / Math.PI); c.distance = +Math.max(1.5, Math.min(4.2, Math.hypot(x, y))).toFixed(1); place(); };
+        dot.onpointerup = dot.onpointercancel = () => { dot.onpointermove = null; changed(); };
+      };
+      place(); plan.append(fov, dot);
+      const out = make("button", {textContent: "×", title: `Remove camera ${i + 1}`, disabled: list.length < 3}); out.onclick = () => { list.splice(i, 1); draw(); changed(); };
+      rows.append(make("strong", {textContent: i + 1}), ...fields, out);
+    });
+    const add = make("button", {textContent: "Add a camera", disabled: list.length > 11}), even = make("button", {textContent: "Spread evenly"}), late = make("button", {textContent: "Random delays", title: "Each camera starts within 0.3 s of the first"}), sync = make("button", {textContent: "All together"});
+    add.onclick = () => { list.push({...list.at(-1), azimuth: (list.at(-1).azimuth + 30 + 180) % 360 - 180, delay: 0}); draw(); changed(); };
+    even.onclick = () => { evenly(list.length); draw(); changed(); };
+    late.onclick = () => { list.forEach((c, i) => c.delay = i ? +(Math.random() * .3).toFixed(3) : 0); draw(); changed(); };
+    sync.onclick = () => { list.forEach(c => c.delay = 0); draw(); changed(); };
+    box.replaceChildren(pick, plan, make("div", {className: "chips"}, add, even, late, sync), rows, make("small", {textContent: "Drag a camera to move it. The athlete rides towards the bottom of the plan. Calibration files for Pose2Sim, EasyMocap and Qualisys come with the videos."}));
+  };
+  draw();
+  return box;
+}
 
 // ---- preview
 const canvas = $("view"), gl = canvas.getContext("webgl2", {antialias: true});
@@ -153,6 +223,11 @@ function bikeLines(h, i) {
   line([0, b, 0], [0, s[1] - .1, s[2]], [0, .336, -.41], [0, b, 0], [0, .72, g[2] - .12], [0, s[1] - .3, s[2] + .06]); line([0, .336, .6], [0, .72, g[2] - .12], g); line([-.2, g[1], g[2]], [.2, g[1], g[2]]);
   for (const [x, t] of [[-.125, a], [.125, a + Math.PI]]) line([0, b, 0], [x * .6, b + h.crank * Math.cos(t), h.crank * Math.sin(t)], [x, b + h.crank * Math.cos(t), h.crank * Math.sin(t)]);
   for (let k = -3; k <= 3; k++) { line([k * .4, 0, -1.2], [k * .4, 0, 1.2]); line([-1.2, 0, k * .4], [1.2, 0, k * .4]); }
+  for (const c of config.cameras ?? []) {                      // where the cameras stand
+    const t = c.azimuth * Math.PI / 180, x = c.distance * Math.sin(t), z = c.distance * Math.cos(t) + .08, u = [Math.cos(t) * .12, -Math.sin(t) * .12], q = [x - Math.sin(t) * .22, z - Math.cos(t) * .22];
+    const f = [[q[0] - u[0], c.height - .07, q[1] - u[1]], [q[0] + u[0], c.height - .07, q[1] + u[1]], [q[0] + u[0], c.height + .07, q[1] + u[1]], [q[0] - u[0], c.height + .07, q[1] - u[1]]];
+    line(...f, f[0]); f.forEach(p => line([x, c.height, z], p)); line([x, c.height, z], [x, 0, z]);
+  }
   return new Float32Array(l);
 }
 async function preview() {
@@ -197,7 +272,7 @@ canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = nul
 canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(1.4, Math.min(7, zoom * Math.exp(e.deltaY * .001))); }, {passive: false});
 
 // ---- clips
-const words = {"video.mp4": "Video", "review.mp4": "Review video", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
+const words = {"views.mp4": "All the cameras", "calibration.zip": "Calibration", "videos.zip": "Videos", "video.mp4": "Video", "review.mp4": "Review video", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
 let drawn = "";
 async function clips() {
   try {
@@ -207,7 +282,7 @@ async function clips() {
       $("clips").replaceChildren(...list.map(c => {
         const foot = make("div", {className: "foot"}, make("h2", {textContent: c.name})), card = make("div", {className: "clip"});
         if (c.step === "done") {
-          card.append(make("video", {src: `/clips/${c.name}/review.mp4`, controls: true, loop: true, muted: true, preload: "metadata"}));
+          card.append(make("video", {src: `/clips/${c.name}/${c.files.includes("views.mp4") ? "views.mp4" : "review.mp4"}`, controls: true, loop: true, muted: true, preload: "metadata"}));
           foot.append(make("small", {textContent: `Skeleton to body landmarks: ${c.landmark_error_mm.mean} mm on average`}), ...c.files.map(f => make("a", {href: `/clips/${c.name}/${f}`, download: `${c.name}_${f}`, textContent: words[f]})));
         } else if (c.error) foot.append(make("span", {className: "error", textContent: c.error}));
         else foot.append(make("progress", {max: 1, value: c.share, id: "p_" + c.name}), make("small", {textContent: c.step}));
@@ -219,12 +294,14 @@ async function clips() {
 }
 $("draw").onclick = () => { $("seed").value = Math.floor(Math.random() * 10000); preview(); };
 $("seed").onchange = preview;
+$("count").oninput = total;
 $("go").onclick = async () => { try { $("error").textContent = ""; await post("/api/generate", {config, seed: +$("seed").value, count: +$("count").value, quality: $("quality").value}); clips(); } catch (e) { fail(e); } };
 $("yaml").onclick = async () => { try { const text = await (await post("/api/yaml", {config})).text(); make("a", {href: URL.createObjectURL(new Blob([text])), download: "my_settings.yaml"}).click(); } catch (e) { fail(e); } };
 (async () => {
   const d = await (await fetch("/api/settings")).json();
   config = d.config; groups = d.groups;
-  $("settings").append(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1}, make("summary", {textContent: g.title})); box.append(...g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s))); return box; }));
+  $("settings").append(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const rows = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); if (g.group === "camera") box.append(camerasBox(rows.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...rows); return box; }));
+  total();
   if (!gl) fail(new Error("This browser has no WebGL2: the preview stays empty, videos still work.")); else { requestAnimationFrame(paint); preview(); }
   clips(); setInterval(clips, 1500);
 })().catch(fail);

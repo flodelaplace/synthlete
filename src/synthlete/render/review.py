@@ -78,15 +78,15 @@ def make(folder, target, stills: list[int] | None = None) -> None:
     base, boxes = curves((time, angles), info["sport"], 2 * w, 400)
     font = lambda size, weight="normal": ImageFont.truetype(font_manager.findfont(font_manager.FontProperties(family="DejaVu Sans", weight=weight)), size)
     small, label = font(17, "bold"), font(20, "bold")
-    count = len(time)
+    count = min(len(time), info.get("pictures", len(time)))
 
     def page(i):
         out = Image.new("RGB", (2 * w, h + 400), PAPER)
         for k, name in enumerate(("frames", "xray")):
-            out.paste(Image.open(folder / name / f"{i:05d}.jpg").resize((w, h), Image.LANCZOS), (k * w, 0))
+            out.paste(Image.open(folder / name / info.get("reference", "") / f"{i:05d}.jpg").resize((w, h), Image.LANCZOS), (k * w, 0))
         out.paste(Image.fromarray(base), (0, h))
         d = ImageDraw.Draw(out)
-        for x, text in ((16, "Synthetic video"), (w + 16, "OpenSim skeleton")):
+        for x, text in ((16, "Synthetic video" + (f", {info['reference']}" if "reference" in info else "")), (w + 16, "OpenSim skeleton")):
             size = d.textlength(text, font=label)
             d.rounded_rectangle((x, 14, x + size + 24, 50), 8, fill=INK)
             d.text((x + 12, 32), text, font=label, fill="white", anchor="lm")
@@ -114,3 +114,34 @@ def make(folder, target, stills: list[int] | None = None) -> None:
     pipe.stdin.close()
     if pipe.wait():
         raise RuntimeError("the review video could not be written")
+
+
+def views(folder, target) -> None:
+    """All the cameras on one picture, on the common clock: a camera that has not started or has stopped is dark."""
+    from matplotlib import font_manager
+    from PIL import Image, ImageDraw, ImageFont
+    folder = Path(folder)
+    info = json.loads((folder / "clip.json").read_text())
+    cameras, fps, n = info["cameras"], info["fps"], info["pictures"]
+    columns = int(np.ceil(np.sqrt(len(cameras))))
+    rows = -(-len(cameras) // columns)
+    w = 2 * (1920 // columns // 2)
+    h = 2 * round(w * info["render"]["height"] / info["render"]["width"] / 2)
+    font = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), max(12, h // 22))
+    program = ffmpeg()
+    pipe = subprocess.Popen([program, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{columns * w}x{rows * h}", "-r", str(fps), "-i", "-",
+                             *_encoder(program), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)], stdin=subprocess.PIPE)
+    for i in range(int(np.ceil(n + max(c["delay"] for c in cameras) * fps))):
+        out = Image.new("RGB", (columns * w, rows * h), "#0e131a")
+        d = ImageDraw.Draw(out)
+        for k, c in enumerate(cameras):
+            x, y, own = k % columns * w, k // columns * h, round(i - c["delay"] * fps)
+            if 0 <= own < n:
+                out.paste(Image.open(folder / "frames" / c["name"] / f"{own:05d}.jpg").resize((w, h), Image.LANCZOS), (x, y))
+            text = c["name"] + (f"  +{c['delay']:.2f} s" if c["delay"] else "")
+            d.rounded_rectangle((x + 10, y + 10, x + 26 + d.textlength(text, font=font), y + 22 + h // 22), 6, fill=INK)
+            d.text((x + 18, y + 16 + h // 44), text, font=font, fill="white", anchor="lm")
+        pipe.stdin.write(out.tobytes())
+    pipe.stdin.close()
+    if pipe.wait():
+        raise RuntimeError("the video of all the cameras could not be written")

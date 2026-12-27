@@ -14,6 +14,9 @@ import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from cameras import between  # noqa: E402
+
 SKIN = {"very_light": (.80, .55, .44), "light": (.62, .38, .27), "medium": (.40, .22, .13), "dark": (.17, .085, .048), "very_dark": (.060, .030, .018)}
 HAIR = {"black": (.012, .009, .008), "brown": (.075, .036, .017), "blond": (.46, .29, .11), "red": (.30, .075, .018), "grey": (.33, .33, .34)}
 OUTFIT = {
@@ -130,10 +133,10 @@ class Athlete:
         for name, value in self.fields.items():
             self.object.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", value.astype(np.float32))
         self.object.data.attributes.new("rest", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", self.rest.astype(np.float32).ravel())
-        self.attached, self.hanging = [], None
+        self.attached = []
         if not xray:
             self.shoes()
-            self.hairdo()
+            self.hairdo(look.get("helmet", True), z["vertices"][0].astype(float))
             if look.get("helmet", True):
                 self.helmet(look)
 
@@ -175,7 +178,7 @@ class Athlete:
         lift[f["shoe"] > 0] = -.003
         lift[(f["sock"] > 0) & (f["shoe"] <= 0)] = .002
         top = f["hair"] > 0
-        lift[top] = {"shaved": .0015, "short": .011}.get(self.style, .007) * np.clip(f["hair"][top] / .45, 0, 1)
+        lift[top] = {"shaved": .0005, "short": .003}.get(self.style, .004) * np.clip(f["hair"][top] / .45, 0, 1)
         e = np.concatenate([self.faces[:, [0, 1]], self.faces[:, [1, 2]], self.faces[:, [2, 0]]])
         self.a, self.b = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
         self.count = np.maximum(np.bincount(self.a, minlength=len(p)), 1)[:, None]
@@ -300,67 +303,139 @@ class Athlete:
                 parts.append(tube([[(top[0] + out) / 2, top[1] - .004, z + d], [(top[0] + out) / 2 + (.004 if s == "l" else -.004), top[1] + .008, z + d]], .009, dial))
             self.attached.append((who[q[:, 1] < ankle[1] - .02], parts))
 
-    def hairdo(self):
-        """Bob, bun, ponytail and long hair are added to the scalp. Loose hair always falls towards the ground."""
-        if self.style not in ("bob", "bun", "ponytail", "long"):
+    def hairdo(self, helmet, first):
+        """Thousands of strands that grow from the scalp and follow the head. Loose hair falls towards the ground."""
+        if self.style == "bald":
             return
         p, eye, rng = self.rest, self.eye, np.random.default_rng(3)
         who = np.where(self.head & (p[:, 1] > eye[1] + .02))[0]
         q = p[self.head]
         back, half = q[:, 2].min(), np.abs(q[:, 0]).max()
         middle = np.array([0, eye[1], (back + q[:, 2].max()) / 2])
-        m = material("hair", tuple(c * .9 for c in self.hair), .42)
+        down = rigid(p[who], first[who])[0].T @ [0., -1., 0.]  # towards the ground, for a head held as in the first picture
+        press = .3 if helmet else 1.                          # hair is flat under a helmet
+        m = material("hair", self.hair, .5)
         t = m.node_tree
-        streak, mix, wave = (t.nodes.new(f"ShaderNode{k}") for k in ("TexNoise", "MixRGB", "ObjectInfo"))
-        streak.inputs["Scale"].default_value = 60.
-        mix.inputs[1].default_value, mix.inputs[2].default_value = (*[c * .55 for c in self.hair], 1), (*[min(1, c * 1.35) for c in self.hair], 1)
-        t.links.new(streak.outputs["Fac"], mix.inputs[0])
-        t.links.new(mix.outputs[0], t.nodes["Principled BSDF"].inputs["Base Color"])
+        strand, shade = t.nodes.new("ShaderNodeHairInfo"), t.nodes.new("ShaderNodeMix")
+        shade.data_type = "RGBA"
+        shade.inputs[6].default_value, shade.inputs[7].default_value = (*[c * .45 for c in self.hair], 1), (*[min(1, c * 1.5) for c in self.hair], 1)
+        t.links.new(strand.outputs["Random"], shade.inputs["Factor"])
+        t.links.new(shade.outputs[2], t.nodes["Principled BSDF"].inputs["Base Color"])
 
-        def strands(roots, tips, belly, thickness, name):
-            """Many tapered curves from roots to tips."""
-            c = bpy.data.curves.new(name, "CURVE")
-            c.dimensions, c.bevel_depth, c.bevel_resolution, c.resolution_u = "3D", 1., 2, 6
-            for a, b, bulge in zip(roots, tips, np.broadcast_to(belly, roots.shape)):
-                u = np.linspace(0, 1, 6)[:, None]
-                line = a + (b - a) * u + bulge * np.sin(np.pi * u) + rng.normal(0, .0015, (6, 3)) * u
-                sp = c.splines.new("NURBS")
-                sp.points.add(5)
-                for point, xyz, k in zip(sp.points, to_blender(line), (1., 1.1, 1.05, .95, .7, .12)):
-                    point.co, point.radius = (*xyz, 1), thickness * k
-                sp.use_endpoint_u, sp.order_u = True, 4
+        def strands(lines, thickness, name="hair"):
+            """lines: strands x points x 3."""
+            n, k = lines.shape[:2]
+            c = bpy.data.hair_curves.new(name)
+            c.add_curves([k] * n)
+            c.attributes["position"].data.foreach_set("vector", to_blender(lines.reshape(-1, 3)).astype(np.float32).ravel())
+            radius = np.tile(thickness * np.interp(np.linspace(0, 1, k), [0, .6, 1], [1, .9, .25]), n) * np.repeat(rng.uniform(.7, 1.25, n), k)
+            c.attributes.new("radius", "FLOAT", "POINT").data.foreach_set("value", radius.astype(np.float32))
             c.materials.append(m)
             o = bpy.data.objects.new(name, c)
             bpy.context.scene.collection.objects.link(o)
             return o
-        if self.style == "bun":
-            centre = np.array([0, eye[1] + .012, back - .022])
-            ball = rng.normal(size=(400, 3))
-            ball = centre + ball / np.linalg.norm(ball, axis=1, keepdims=True) * [.036, .034, .030]
-            tie = tube(ring([0, 0, 0], .021, 30)[:, [1, 2, 0]] + centre + [0, .004, .024], .004, material("tie", (.02, .02, .025), .7), closed=True)
-            self.attached.append((who, [shell([ball], m, .004, 0., 4, "bun"), tie]))
+
+        # the scalp: where hair grows, and how far the skin is from the middle of the head in any direction
+        f = self.faces[(self.fields["hair"][self.faces] > .06).all(1) & self.head[self.faces].all(1)]
+        corner = p[f]
+        area = np.linalg.norm(np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]), axis=1)
+        skull = q[q[:, 1] > eye[1] - .06] - middle
+        distance = np.linalg.norm(skull, axis=1)
+        skull = skull / distance[:, None]
+
+        def grow(n):
+            u = rng.dirichlet([1, 1, 1], n)
+            return (corner[rng.choice(len(f), n, p=area / area.sum())] * u[:, :, None]).sum(1)
+
+        def on_scalp(d, above):
+            """Points in the directions d, a little above the skin."""
+            out = np.empty(len(d))
+            for a in range(0, len(d), 4000):
+                near = d[a:a + 4000] @ skull.T
+                best = np.argpartition(-near, 6, axis=1)[:, :6]
+                w = 1 / (1.0005 - np.take_along_axis(near, best, 1))
+                out[a:a + 4000] = (distance[best] * w).sum(1) / w.sum(1)
+            return middle + d * (out + above)[:, None]
+
+        def comb(roots, target, points, above, reach=1.):
+            """Strands that lie on the head from their root towards a direction."""
+            d = roots - middle
+            d /= np.linalg.norm(d, axis=1, keepdims=True)
+            angle = np.arccos(np.clip((d * target).sum(1), -.98, 1))
+            lines = np.empty((len(d), points, 3))
+            for i, s in enumerate(np.linspace(0, reach, points)):
+                w = (np.sin((1 - s) * angle)[:, None] * d + np.sin(s * angle)[:, None] * target) / np.maximum(np.sin(angle), 1e-3)[:, None]
+                lines[:, i] = on_scalp(w / np.linalg.norm(w, axis=1, keepdims=True), above * min(1., .25 + 3 * s))
+            return lines
+        if self.style in ("shaved", "short", "curly"):
+            n = {"shaved": 14000, "short": 12000, "curly": 5000}[self.style]
+            roots = grow(n)
+            up = roots - middle
+            height = np.clip(up[:, 1] / .10, 0, 1)            # 0 above the ears, 1 on the top
+            up /= np.linalg.norm(up, axis=1, keepdims=True)
+            if self.style == "curly":
+                a, turns = rng.uniform(0, 2 * np.pi, n), rng.uniform(2.2, 3.4, n)
+                side = np.cross(up, rng.normal(size=(n, 3)))
+                side /= np.linalg.norm(side, axis=1, keepdims=True)
+                other = np.cross(up, side)
+                length = (.014 + .020 * height) * rng.uniform(.75, 1.1, n) * press
+                s = np.linspace(0, 1, 18)
+                turn = a[:, None] + 2 * np.pi * turns[:, None] * s
+                lines = roots[:, None] + up[:, None] * (length[:, None] * s)[..., None] + .0048 * np.minimum(1, 4 * s)[None, :, None] * (side[:, None] * np.cos(turn)[..., None] + other[:, None] * np.sin(turn)[..., None])
+                self.attached.append((who, [strands(lines, .0008)]))
+                return
+            lock = grow(170)                                  # neighbours lean the same way, as locks do
+            near = np.argmin(((roots[:, None] - lock[None]) ** 2).sum(2), 1)
+            lean = rng.normal(0, .45, (170, 3))[near] + rng.normal(0, .12, (n, 3))
+            flow = np.stack([np.sign(roots[:, 0]) * .1, -1.1 * (1 - height), np.where(height > .55, .8, -.35)], 1) + lean
+            flow -= up * (flow * up).sum(1, keepdims=True)
+            flow /= np.linalg.norm(flow, axis=1, keepdims=True)
+            length = (.004 if self.style == "shaved" else .011 + .026 * height ** 1.5) * rng.uniform(.7, 1.15, n)
+            rise = .8 if self.style == "shaved" else (.25 + .55 * height) * press
+            s = np.linspace(0, 1, 5)
+            lines = roots[:, None] + flow[:, None] * (length[:, None] * s ** 1.3)[..., None] + up[:, None] * ((length * rise)[:, None] * np.sin(s * 1.9) + .001)[..., None]
+            self.attached.append((who, [strands(lines, .00035 if self.style == "shaved" else .00075)]))
             return
-        if self.style == "bob":                               # falls from the sides and the back of the head to the jaw
-            a = rng.uniform(np.radians(82), np.radians(278), 420)
-            around = np.stack([np.sin(a) * (half + .004), np.zeros(420), np.cos(a) * (middle[2] - back + .001)], 1)
-            roots = middle + around * .84 + [0, .046, 0] + rng.normal(0, .003, (420, 3))
-            tips = middle + around * rng.uniform(.80, 1.02, (420, 1)) + np.stack([np.zeros(420), rng.uniform(-.105, -.085, 420), np.zeros(420)], 1)
-            self.attached.append((who, [strands(roots, tips, around * .13, .0046, "bob")]))
+        above = rng.uniform(.002, .009, 9000) * (.5 if helmet else 1.)
+        roots = grow(9000)
+        if self.style in ("bun", "ponytail"):                 # pulled back to the tie
+            knot = np.array([0, eye[1] + (.012 if self.style == "bun" else -.005), back - .004])
+            target = (knot - middle) / np.linalg.norm(knot - middle) + rng.normal(0, .05, (9000, 3))
+            target /= np.linalg.norm(target, axis=1, keepdims=True)
+            self.attached.append((who, [strands(comb(roots, target, 9, above * .7), .0008)]))
+            tie = tube(ring([0, 0, 0], .016, 30)[:, [1, 2, 0]] + knot - [0, 0, .004], .0035, material("tie", (.02, .02, .025), .7), closed=True)
+            if self.style == "bun":                           # a coil of hair
+                n, s = 1500, np.linspace(0, 1, 16)
+                a, tilt = rng.uniform(0, 2 * np.pi, n)[:, None] + s * 3.6, rng.uniform(-1, 1, n)[:, None] + rng.normal(0, .1, (n, 16)).cumsum(1) * .3
+                r = .034 * np.cos(tilt * .9) + rng.normal(0, .0012, (n, 1))
+                coil = knot + [0, .002, -.024] + np.stack([r * np.cos(a), r * np.sin(a), .027 * np.sin(tilt * .95)], 2)
+                self.attached.append((who, [strands(coil, .0010), shell([knot + [0, .002, -.024] + rng.normal(size=(200, 3)) / 60], m, .004, 0., 2, "core"), tie]))
+                return
+            n, s = 1400, np.linspace(0, 1, 9)
+            tips = down * rng.uniform(.16, .25, n)[:, None] + rng.normal(0, .017, (n, 3)) - [0, 0, .012]
+            first = rng.normal(0, .007, (n, 3))
+            lines = first[:, None] + (tips - first)[:, None] * s[None, :, None] + np.array([0, .045, -.045]) * np.sin(np.pi * s ** .8)[None, :, None] + rng.normal(0, .0012, (n, 9, 3)).cumsum(1)
+            self.attached.append((who, [tie, strands(lines + knot - [0, 0, .004], .0009)]))
             return
-        n = 150 if self.style == "ponytail" else 420
-        if self.style == "ponytail":
-            anchor = np.array([0, eye[1] - .005, back - .006])
-            roots = rng.normal(0, .006, (n, 3))
-            tips = np.stack([rng.normal(0, .020, n), rng.uniform(-.24, -.17, n), rng.normal(-.012, .014, n)], 1)
-            belly = np.array([0, .045, -.040])
-            self.attached.append((who, [tube(ring([0, 0, 0], .012, 24)[:, [1, 2, 0]] + anchor, .004, material("tie", (.02, .02, .025), .7), closed=True)]))
-        else:
-            anchor = middle + [0, .02, 0]
-            a = rng.uniform(np.radians(95), np.radians(265), n)
-            around = np.stack([np.sin(a) * (half + .003), rng.uniform(-.02, .02, n), np.cos(a) * (middle[2] - back + .003)], 1)
-            roots, tips = around, around * [1.02, 0, 1.05] + np.stack([rng.normal(0, .008, n), rng.uniform(-.26, -.20, n), rng.normal(-.01, .008, n)], 1)
-            belly = np.array([0, 0, -.012])
-        self.hanging = (who, anchor, strands(roots, tips, belly, .0040 if self.style == "ponytail" else .0055, "hair"))
+        # bob and long: a parting on the left of the middle, hair falls over the sides and the back
+        side = np.where(roots[:, 0] > .014, 1., -1.)
+        a = np.clip(np.abs(np.arctan2(roots[:, 0] - .014, roots[:, 2] - middle[2])), np.radians(84), np.radians(178)) + rng.normal(0, .06, 9000)
+        a = np.maximum(a, np.radians(80))
+        level = rng.uniform(-.25, -.05, 9000)
+        target = np.stack([side * np.sin(a) * np.cos(level), np.sin(level), np.cos(a) * np.cos(level)], 1)
+        lines = comb(roots, target, 9, above + .004 * press)
+        end = lines[:, -1]
+        if self.style == "bob":                               # straight down to the jaw, the tips turn in
+            fall = (end[:, 1] - (eye[1] - rng.uniform(.088, .104, 9000)))[:, None]
+            s = np.linspace(.25, 1, 5)
+            more = end[:, None] + np.stack([-(end[:, 0] - 0)[:, None] * .16 * s ** 3, -fall * s, -(end[:, 2] - middle[2])[:, None] * .12 * s ** 3], 2)
+            self.attached.append((who, [strands(np.concatenate([lines, more], 1), .0008)]))
+            return
+        s = np.linspace(.12, 1, 8)[None, :, None]             # long: over the shoulders, towards the ground
+        out = (end - middle) * [1, 0, 1]
+        fall = down * rng.uniform(.17, .25, 9000)[:, None] + rng.normal(0, .006, (9000, 3))
+        more = end[:, None] + fall[:, None] * s + out[:, None] * .10 * np.sin(np.pi * s) + rng.normal(0, .0007, (9000, 8, 3)).cumsum(1)
+        self.attached.append((who, [strands(np.concatenate([lines, more], 1), .0008)]))
 
     def helmet(self, look):
         p, eye = self.rest, self.eye
@@ -402,11 +477,6 @@ class Athlete:
             m = pose(*rigid(self.rest[who], x[who]))
             for o in parts:
                 o.matrix_world = m
-        if self.hanging:
-            who, anchor, o = self.hanging
-            r, t = rigid(self.rest[who], x[who])
-            nod = math.atan2(r[1, 2], r[2, 2]) * -.35          # hair follows a third of the nod of the head, gravity does the rest
-            o.matrix_world = pose(np.array([[1, 0, 0], [0, math.cos(nod), -math.sin(nod)], [0, math.sin(nod), math.cos(nod)]]), r @ anchor + t)
 
 
 class Bones:
@@ -629,15 +699,68 @@ class Scenery:
             rows = np.concatenate([np.stack([line[:, 0], line[:, 1], np.full(len(line), zz)], 1) for zz in (-7., 7.)])
             m = len(line)
             mesh_object("backdrop", rows, [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)], material("backdrop", tone, .85))
-            box((0, 1.5, -5.2), (14, 9, .1), material("wall", tone, .9))
+            for zz in (-5.2, 5.2):
+                box((0, 1.5, zz), (14, 9, .1), material("wall", tone, .9))
+        elif scene == "lab":
+            self.lab(rng)
         else:
             self.room(scene, rng)
         for x, zz, power in ((-1.8, 1.8, 95), (1.9, 1.5, 80), (0, -2.0, 55)):
             light = bpy.data.lights.new("lamp", "AREA")
-            light.energy, light.size, light.color = power * {"clinic": 1.45, "home": 1.35, "studio": 1.}.get(scene, .75) * rng.uniform(.8, 1.25), 1.5, (1, .965, .92)
+            light.energy, light.size, light.color = power * {"clinic": 1.45, "home": 1.35, "studio": 1., "lab": 1.5}.get(scene, .75) * rng.uniform(.8, 1.25), 1.5, (1, .965, .92)
             o = bpy.data.objects.new("lamp", light)
             o.location = to_blender([x, 2.95 if scene in ("clinic", "home") else 3.1, zz])
             sc.collection.objects.link(o)
+
+    def lab(self, rng):
+        """Motion laboratory, 10 m by 12 m: a rubber lane with two force plates, and infrared cameras under the ceiling."""
+        black, steel, white = material("black", (.02, .02, .022), .6), material("steel", (.42, .43, .45), .4, .8), material("white", (.80, .80, .79), .8)
+        lane = [(.03, .07, .16), (.035, .036, .04), (.20, .05, .035), (.03, .10, .07)][rng.integers(4)]
+        box((0, -.05, 0), (10, .1, 12), textured("floor", 1., 60., (.42, .43, .44), (.50, .51, .52), .45))
+        box((0, .002, 0), (1.9, .008, 11.8), textured("lane", 1., 120., tuple(c * .8 for c in lane), tuple(c * 1.25 for c in lane), .85))
+        for x in (-.90, .90):
+            box((x, .0035, 0), (.05, .008, 11.8), white)
+        for x, z in ((-.22, .25), (.22, -.40)):
+            box((x, .004, z), (.40, .008, .60), steel, "plate", .002)
+        low = material("panel", tuple(np.array(lane) * .7 + .10), .8)
+        for x in (-5, 5):
+            box((x, 1.7, 0), (.1, 3.5, 12), white)
+            box((x * .989, .5, 0), (.02, 1., 12), low)
+            tube([[x * .93, 2.95, -5.6], [x * .93, 2.95, 5.6]], .03, black)
+        for z in (-6, 6):
+            box((0, 1.7, z), (10, 3.5, .1), white)
+            box((0, .5, z * .991), (10, 1., .02), low)
+            tube([[-4.6, 2.95, z * .94], [4.6, 2.95, z * .94]], .03, black)
+        box((0, 3.45, 0), (10, .1, 12), white)
+        glow = material("infrared", (.3, .02, .02), .3)
+        glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (1., .06, .03, 1)
+        glow.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.2
+        for x, z in ((-4.6, -4), (-4.6, 0), (-4.6, 4), (4.6, -4), (4.6, 0), (4.6, 4), (-2, -5.6), (2, -5.6), (-2, 5.6), (2, 5.6)):
+            at = np.array([x, 2.78, z])
+            aim = np.array([0, .9, 0]) - at
+            aim /= np.linalg.norm(aim)
+            tube([at - aim * .07, at + aim * .05], .055, black)
+            tube([at + aim * .05, at + aim * .056], .045, glow)
+            tube([at, [x, 2.95, z]], .012, black)
+
+    def tripods(self, cameras):
+        """The other cameras can be seen, as in a real laboratory."""
+        black, glass = material("tripod", (.02, .02, .022), .5), material("lens", (.01, .01, .02), .1, coat=1.)
+        self.stands = {}
+        for c in cameras:
+            p, r = np.array(c["position"]), np.array(c["rotation"])
+            hub, parts = p - [0, .30, 0], []
+            for a in np.radians([90, 210, 330]):
+                parts.append(tube([hub, [p[0] + .36 * math.cos(a), .01, p[2] + .36 * math.sin(a)]], [.013, .009], black))
+            parts.append(tube([hub, p - [0, .04, 0]], .012, black))
+            body = box((0, 0, 0), (.13, .085, .06), black, "camera body", .008)
+            body.matrix_world = pose(r.T @ np.diag([1., -1., -1.]), p - r[2] * .05)
+            self.stands[c["name"]] = [*parts, body, tube([p - r[2] * .03, p + r[2] * .03], .03, black), tube([p + r[2] * .03, p + r[2] * .032], .024, glass)]
+
+    def film_from(self, name):
+        for other, parts in getattr(self, "stands", {}).items():
+            for o in parts:
+                o.hide_render = other == name
 
     def room(self, scene, rng):
         """A furnished room, 6.6 m wide and 11 m long. Colours, posters and objects change with the seed."""
@@ -842,8 +965,8 @@ def use_gpu(scene):
 
 def main(folder, xray=False, frames=None):
     folder = Path(folder)
-    z, clip = np.load(folder / "clip.npz"), json.loads((folder / "clip.json").read_text())
-    look, camera, quality = clip["look"], clip["camera_path"], clip["render"]
+    z, clip = dict(np.load(folder / "clip.npz")), json.loads((folder / "clip.json").read_text())
+    look, quality = clip["look"], clip["render"]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -862,29 +985,47 @@ def main(folder, xray=False, frames=None):
     bike = Bike(z, clip, scene != "road") if clip["sport"] == "cycling" else None
     cam = bpy.data.cameras.new("camera")
     cam.sensor_width, cam.sensor_fit, cam.clip_start = 36., "HORIZONTAL", .05
-    cam.lens = clip["camera_matrix"][0][0] / quality["width"] * 36.
     eye = bpy.data.objects.new("camera", cam)
     sc.collection.objects.link(eye)
     sc.camera = eye
     out = folder / ("xray" if xray else "frames")
-    out.mkdir(exist_ok=True)
     speed = clip.get("speed", 0.) if scene == "road" else 0.
-    for i in frames if frames is not None else range(len(z["vertices"])):
-        athlete.frame(z["vertices"][i].astype(float))
-        travelled = speed * i / clip["fps"]
-        if bones:
-            bones.frame(i)
-        if bike:
-            bike.frame(float(z["crank_angle"][i]), {-1: float(z["pedal_pitch"][i, 1]), 1: float(z["pedal_pitch"][i, 0])}, travelled)
-        scenery.frame(travelled)
-        # OpenCV camera (x right, y down, z ahead) to Blender (x right, y up, z behind)
-        r, position = np.array(camera["rotation"][i]), np.array(camera["position"][i])
-        axes = B @ r.T @ np.diag([1., -1., -1.])
+    several = clip.get("cameras", [])
+    if xray:
+        several = [c for c in several if c["name"] == clip["reference"]]
+    if clip.get("cameras"):
+        scenery.tripods(clip["cameras"])
+    groups = {}                                                # cameras that start together see the same instants
+    for c in several or [{"name": "", "delay": 0.}]:
+        (out / c["name"]).mkdir(parents=True, exist_ok=True)
+        groups.setdefault(c["delay"], []).append(c)
+
+    def look_from(rotation, position, lens):
+        """OpenCV camera (x right, y down, z ahead) to Blender (x right, y up, z behind)."""
+        axes = B @ np.array(rotation).T @ np.diag([1., -1., -1.])
         eye.matrix_world = Matrix([[*axes[a], to_blender(position)[a]] for a in range(3)] + [[0, 0, 0, 1]])
+        cam.lens = lens / quality["width"] * 36.
         scenery.clear_view(float(position[0]))
-        sc.render.filepath = str(out / f"{i:05d}.jpg")
-        bpy.ops.render.render(write_still=True)
-        print(f"frame {i}", flush=True)
+    for i in frames if frames is not None else range(clip["pictures"]):
+        for delay, together in groups.items():
+            at = i + delay * clip["fps"]                       # picture number on the common clock, not always whole
+            now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch")}
+            athlete.frame(now["vertices"].astype(float))
+            travelled = speed * at / clip["fps"]
+            if bones:
+                bones.frame(i)
+            if bike:
+                bike.frame(float(now["crank_angle"]), {-1: float(now["pedal_pitch"][1]), 1: float(now["pedal_pitch"][0])}, travelled)
+            scenery.frame(travelled)
+            for c in together:
+                if several:
+                    scenery.film_from(c["name"])
+                    look_from(c["rotation"], c["position"], c["camera_matrix"][0][0])
+                else:
+                    look_from(clip["camera_path"]["rotation"][i], clip["camera_path"]["position"][i], clip["camera_matrix"][0][0])
+                sc.render.filepath = str(out / c["name"] / f"{i:05d}.jpg")
+                bpy.ops.render.render(write_still=True)
+                print(f"frame {i}", flush=True)
 
 
 if __name__ == "__main__":

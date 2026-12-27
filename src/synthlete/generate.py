@@ -1,6 +1,7 @@
 """From settings to a finished clip: video, OpenSim angles, camera, and a review video with the bones and the curves."""
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from . import cameras as rig
 from .assets import MODEL, mhr_folder, missing
 
 QUALITY = {"preview": (640, 360, 12), "standard": (1280, 720, 32), "high": (1920, 1080, 64)}
@@ -129,15 +131,34 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     if settings.get("sport", "cycling") != "cycling":
         raise ValueError(f"no movement yet for {settings['sport']}")
     body = _body(mhr_folder(assets), device)
+    several = rig.expand(settings, CAMERA, seed)
+    asked = float(cycling.settings(settings)["motion"]["duration"])
+    if several:                                                # the truth goes on until the last camera stops
+        late = max(c["delay"] for c in several)
+        settings = {**settings, "motion": {**settings.get("motion", {}), "duration": asked + late}}
     clip = cycling.ride(body, settings, seed)
     result = _ground_truth(clip, folder, assets)
     width, height, samples = QUALITY[quality]
     turns = clip["settings"]["motion"]["cadence"] / 60.
     speed = turns * 2.11 * 2.9 if settings.get("look", {}).get("scene") == "road" else 0.         # wheel of 2.11 m, gear of 2.9
-    camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed)
     from .truth.landmarks import CENTRES
-    centres = np.stack([clip["truth"]["landmarks"][n] for n in CENTRES], 1)
-    np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, points_2d=project(centres, camera), crank_angle=clip["crank_angle"])
+    centres, fps = np.stack([clip["truth"]["landmarks"][n] for n in CENTRES], 1), clip["fps"]
+    count = int(round(asked * fps))
+    if several:
+        views, seen = [], []
+        for c in several:
+            still = camera_path(c, 1, width, height, seed)
+            view = {"name": c["name"], "delay": c["delay"], "camera_matrix": still["camera_matrix"], **{k: still["camera_path"][k][0] for k in ("position", "rotation")}}
+            at = rig.between(centres, np.arange(count) + c["delay"] * fps)
+            seen.append(project(at, {"camera_matrix": still["camera_matrix"], "camera_path": {k: np.repeat([view[k]], count, 0) for k in ("position", "rotation")}}))
+            views.append(view)
+        camera = {"cameras": views, "reference": next(v["name"] for v in views if v["delay"] == 0)}
+        rig.write(folder / "calibration", views, width, height, fps)
+        points = {"cameras": [v["name"] for v in views], "points_2d": np.stack(seen)}
+    else:
+        camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed)
+        points = {"points_2d": project(centres, camera)}
+    np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, crank_angle=clip["crank_angle"], **points)
     ball = {c: clip["joint_names"].index(f"{c}_ball") for c in "lr"}
     heel = {c: clip["joint_names"].index(f"{c}_subtalar") for c in "lr"}
     foot = lambda j, c: j[..., ball[c], :] - j[..., heel[c], :]
@@ -145,11 +166,14 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     np.savez(folder / "clip.npz", **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle")},
              faces=clip["faces"], joint_names=clip["joint_names"], pedal_pitch=pitch.astype(np.float32))
     info = {"sport": "cycling", "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": settings.get("look", {}) | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
-            "checks": clip["checks"], "bottom_bracket": cycling.BB_HEIGHT, "speed": speed, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
+            "checks": clip["checks"], "bottom_bracket": cycling.BB_HEIGHT, "speed": speed, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
             "landmark_error_mm": {"mean": round(float(result["landmark_error_mm"].mean()), 1), "largest": round(float(result["landmark_error_mm"].max()), 1)}, **camera}
     (folder / "clip.json").write_text(json.dumps(info))
+    if several:
+        settings["motion"]["duration"] = asked
+    else:
+        (folder / "camera.json").write_text(json.dumps({"width": width, "height": height, "fps": clip["fps"], "camera_matrix": camera["camera_matrix"], **camera["camera_path"]}))
     (folder / "settings.yaml").write_text(yaml.safe_dump(settings, sort_keys=False))
-    (folder / "camera.json").write_text(json.dumps({"width": width, "height": height, "fps": clip["fps"], "camera_matrix": camera["camera_matrix"], **camera["camera_path"]}))
     return info
 
 
@@ -170,7 +194,7 @@ def render(folder, xray: bool = False, frames: list[int] | None = None, progress
                 progress(done)
     if work.wait():
         raise RuntimeError("Blender stopped:\n" + "".join(last))
-    if not any((folder / ("xray" if xray else "frames")).glob("*.jpg")):
+    if not any((folder / ("xray" if xray else "frames")).rglob("*.jpg")):
         raise RuntimeError(f"Blender wrote no picture in {folder}:\n" + "".join(last))
 
 
@@ -182,7 +206,7 @@ def photo(settings: dict, folder, seed: int = 0, quality: str = "preview", skele
     out = []
     for name, xray in (("frames", False), ("xray", True))[:2 if skeleton else 1]:
         render(folder, xray, [6])
-        out.append(folder / name / "00006.jpg")
+        out += sorted((folder / name).rglob("00006.jpg"))
     return out
 
 
@@ -207,6 +231,35 @@ def sheet(pictures: list[list[Path]], target, columns: int = 4, captions: list[s
     out.save(target, quality=90)
 
 
+def write_index(folder) -> None:
+    """index.csv: one line per finished clip with all its settings, to sort and compare."""
+    rows = []
+    for path in sorted(Path(folder).glob("*/clip.json")):
+        if finished(path.parent):
+            info, row = json.loads(path.read_text()), {"clip": path.parent.name}
+
+            def flat(node, name):
+                for k, v in node.items():
+                    if isinstance(v, dict):
+                        flat(v, f"{name}{k}.")
+                    elif not isinstance(v, list):
+                        row[name + k] = v
+            flat(yaml.safe_load((path.parent / "settings.yaml").read_text()), "")
+            rows.append({**row, "feet_and_hands_on_the_bike": info["checks"]["valid"], "skeleton_error_mm": info["landmark_error_mm"]["mean"]})
+    with (Path(folder) / "index.csv").open("w", newline="", encoding="utf-8") as f:
+        table = csv.DictWriter(f, list(dict.fromkeys(k for r in rows for k in r)))
+        table.writeheader()
+        table.writerows(rows)
+
+
+def finished(folder) -> bool:
+    folder = Path(folder)
+    if not (folder / "clip.json").exists():
+        return False
+    several = json.loads((folder / "clip.json").read_text()).get("cameras")
+    return all((folder / "videos" / f"{c['name']}.mp4").exists() for c in several) if several else (folder / "video.mp4").exists()
+
+
 def make(settings: dict, folder, seed: int = 0, quality: str = "standard", review: bool = True, keep_pictures: bool = False, assets=None, progress=None) -> dict:
     """One finished clip. `progress(step, share)` is called along the way."""
     from .render import review as pages
@@ -217,20 +270,31 @@ def make(settings: dict, folder, seed: int = 0, quality: str = "standard", revie
         raise FileNotFoundError(f"missing: {', '.join(lacking)}. Run: synthlete setup")
     say("movement and OpenSim", 0.)
     info = prepare(settings, folder, seed, quality, assets)
-    count, views = int(round(info["settings"]["motion"]["duration"] * info["fps"])), 2 if review else 1
-    for v, (name, xray) in enumerate((("frames", False), ("xray", True))[:views]):
-        render(folder, xray, progress=lambda n, v=v: say("skeleton" if v else "pictures", .1 + .85 * (v + n / count) / views))
-        if name == "frames":
+    several = [c["name"] for c in info.get("cameras", [])]
+    total, before = info["pictures"] * (max(1, len(several)) + bool(review)), 0
+    for name, xray in (("frames", False), ("xray", True))[:2 if review else 1]:
+        render(folder, xray, progress=lambda n: say("skeleton" if xray else "pictures", .1 + .85 * (before + n) / total))
+        before = info["pictures"] * max(1, len(several))
+        if xray:
+            continue
+        if several:
+            (folder / "videos").mkdir(exist_ok=True)
+            for camera in several:
+                pages.write_video(folder, f"frames/{camera}", folder / "videos" / f"{camera}.mp4", info["fps"])
+        else:
             pages.write_video(folder, name, folder / "video.mp4", info["fps"])
     if review:
         say("review video", .96)
         pages.make(folder, folder / "review.mp4")
+        if several:
+            pages.views(folder, folder / "views.mp4")
     if not keep_pictures:
         for name in ("frames", "xray"):
-            for picture in (folder / name).glob("*.jpg"):
+            for picture in (folder / name).rglob("*.jpg"):
                 picture.unlink()
-            if (folder / name).exists():
-                (folder / name).rmdir()
+            for part in [*(folder / name / c for c in several), folder / name]:
+                if part.exists():
+                    part.rmdir()
         for work in ("clip.npz", "bones.npz"):
             (folder / work).unlink()
     say("done", 1.)

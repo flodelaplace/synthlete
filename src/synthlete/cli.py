@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -13,15 +15,35 @@ from . import __version__, assets, doctor, generate, params, score
 def _draws(a):
     """(name, seed, settings, caption) of every clip asked for."""
     config = params.load(a.config)
-    if not a.sweep:
-        for i in range(a.n):
-            yield f"{config['sport']}_{a.seed}_{i:04d}", a.seed * 100003 + i, params.sample(config, a.seed, i), ""
-        return
-    path, _, values = a.sweep.partition("=")
-    values = [yaml.safe_load(v) for v in values.split(",")]
-    for value, settings in zip(values, params.sweep(config, path, values, a.seed)):
-        name = path.split(".")[-1]
-        yield f"{config['sport']}_{a.seed}_{name}_{value}", a.seed * 100003, settings, f"{name.replace('_', ' ')} {value}"
+    for text in a.sweep or []:
+        path, values = params.parse_values(text)
+        config = params.set_value(config, path, {"each": values})
+    if getattr(a, "cameras", None):
+        config["cameras"] = {"count": a.cameras, "desync": getattr(a, "desync", 0.)}
+    n = a.n or (1 if a.sweep or params.grid(config) else a.default_n)
+    return [(name, a.seed * 100003 + i, settings, caption) for name, i, settings, caption in params.batch(config, n, a.seed)]
+
+
+def _clips(a) -> int:
+    """All the clips, one after the other. Finished clips are skipped, a clip that fails does not stop the others."""
+    todo, failed, began, made = _draws(a), [], time.time(), 0
+    left = [t for t in todo if not generate.finished(Path(a.output) / t[0])]
+    print(f"{len(todo)} clips" + (f", {len(todo) - len(left)} already made" if len(left) < len(todo) else ""), flush=True)
+    for k, (name, seed, settings, _) in enumerate(left):
+        folder = Path(a.output) / name
+        rest = f", about {(time.time() - began) / made * (len(left) - k) / 60:.0f} min left" if made else ""
+        try:
+            info = generate.make(settings, folder, seed, a.quality, not a.no_review, a.keep_pictures,
+                                 progress=lambda step, share: print(f"\r[{k + 1}/{len(left)}{rest}] {name}: {share:4.0%} {step:<24}", end="", flush=True))
+            made += 1
+            print("" if info["checks"]["valid"] else "  (feet or hands off the bike: see checks in clip.json)")
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+            failed.append(name)
+            print(f"\n{name} failed: {error}", file=sys.stderr)
+        generate.write_index(a.output)
+    if failed:
+        print(f"{len(failed)} failed: {', '.join(failed)}. Run the same command again to retry them.", file=sys.stderr)
+    return int(bool(failed))
 
 
 def main(argv=None) -> int:
@@ -35,24 +57,30 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=0)
     p = sub.add_parser("setup", help="download the body model and the OpenSim model (once)")
     p = sub.add_parser("generate", help="make N clips: video, OpenSim angles, camera")
+    p.set_defaults(default_n=1)
     p.add_argument("config", help=f"a .yaml file or a sport: {', '.join(params.sports())}")
-    p.add_argument("-n", type=int, default=1)
+    p.add_argument("-n", type=int, help="number of athletes (1)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("-o", "--output", default="clips")
+    p.add_argument("--cameras", type=int, help="number of fixed cameras all around, with their calibration files")
+    p.add_argument("--desync", type=float, default=0., help="cameras start at random within this many seconds (0)")
     p.add_argument("--quality", choices=list(generate.QUALITY), default="standard")
     p.add_argument("--no-review", action="store_true", help="skip the video with the skeleton and the curves (twice as fast)")
     p.add_argument("--keep-pictures", action="store_true")
-    p.add_argument("--sweep", help="same athlete, one setting changes, for example bike.trunk_angle=30,40,50")
+    p.add_argument("--sweep", action="append", metavar="SETTING=VALUES", help="one clip per value for the same athlete: bike.trunk_angle=30,40,50 or camera.azimuth=30:90:15. Repeat it to cross several settings")
     p = sub.add_parser("photo", help="pictures instead of videos: N athletes on one sheet")
+    p.set_defaults(default_n=8)
     p.add_argument("config")
-    p.add_argument("-n", type=int, default=8)
+    p.add_argument("-n", type=int, help="number of athletes (8)")
+    p.add_argument("--cameras", type=int, help="number of fixed cameras all around")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("-o", "--output", default="photos")
     p.add_argument("--quality", choices=list(generate.QUALITY), default="preview")
     p.add_argument("--columns", type=int, default=4)
     p.add_argument("--skeleton", action="store_true", help="add the picture with the OpenSim skeleton")
-    p.add_argument("--sweep", help="same athlete, one setting changes, for example bike.trunk_angle=30,40,50")
+    p.add_argument("--sweep", action="append", metavar="SETTING=VALUES", help="one clip per value for the same athlete: bike.trunk_angle=30,40,50 or camera.azimuth=30:90:15. Repeat it to cross several settings")
     p = sub.add_parser("ui", help="open the page to choose settings and make clips")
+    p.add_argument("config", nargs="?", default="cycling", help="settings to start from")
     p.add_argument("--port", type=int, default=8600)
     p.add_argument("-o", "--output", default="clips")
     p = sub.add_parser("score", help="compare estimated angles with the truth")
@@ -74,20 +102,13 @@ def main(argv=None) -> int:
                 print(name, flush=True)
                 pictures.append(generate.photo(settings, Path(a.output) / name, seed, a.quality, a.skeleton))
                 captions.append(caption)
-            generate.sheet(pictures, Path(a.output) / "sheet.jpg", a.columns, captions if a.sweep else None)
+            generate.sheet(pictures, Path(a.output) / "sheet.jpg", a.columns, captions if any(captions) else None)
             print(Path(a.output) / "sheet.jpg")
         elif a.command == "ui":
             from .ui import server
-            server.run(a.port, a.output)
+            server.run(a.port, a.output, config=a.config)
         elif a.command == "generate":
-            for name, seed, settings, _ in _draws(a):
-                folder = Path(a.output) / name
-                if (folder / "video.mp4").exists():
-                    print(f"{folder}: already made")
-                    continue
-                info = generate.make(settings, folder, seed, a.quality, not a.no_review, a.keep_pictures,
-                                     progress=lambda step, share: print(f"\r{folder}: {share:4.0%} {step:<24}", end="", flush=True))
-                print("" if info["checks"]["valid"] else "  (feet or hands off the bike: see checks in clip.json)")
+            return _clips(a)
         else:
             result = score.compare(a.truth, a.estimate)
             if a.json:

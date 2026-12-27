@@ -36,8 +36,8 @@ camera:
 look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
-  scene: {choice: [studio, clinic, gym, home, workshop, road]}
+  scene: {choice: [studio, lab, clinic, gym, home, workshop, road]}
   helmet: {choice: [true, true, false]}
   helmet_colour: {choice: [white, black, red, blue, green]}
-  hair: {choice: [bald, shaved, short, bob, ponytail, bun, long]}
+  hair: {choice: [bald, shaved, short, curly, bob, ponytail, bun, long]}
   hair_colour: {choice: [black, brown, blond, red, grey]}
