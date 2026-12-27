@@ -179,6 +179,7 @@ class Athlete:
         e = np.concatenate([self.faces[:, [0, 1]], self.faces[:, [1, 2]], self.faces[:, [2, 0]]])
         self.a, self.b = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
         self.count = np.maximum(np.bincount(self.a, minlength=len(p)), 1)[:, None]
+        f["trunk"] = self.relax(f["trunk"][:, None], None, 6)[:, 0]
         self.lift, self.loose = self.relax(lift[:, None], None, 2)[:, 0], f["jersey"] > .05
 
     def relax(self, x, where, times):
@@ -244,7 +245,7 @@ class Athlete:
         link(xyz.outputs["Y"], band.inputs[0])
         chest = node("ShaderNodeMath", operation="MULTIPLY")
         link(band.outputs[0], chest.inputs[0])
-        link(ramp(field("trunk"), .95, 1.), chest.inputs[1])
+        link(ramp(field("trunk"), .48, .52), chest.inputs[1])
         colour = mix(inside("jersey"), colour, mix(chest.outputs[0], o["jersey"], o["band"]))
         link(colour, out.inputs["Base Color"])
         cloth = node("ShaderNodeMath", operation="MAXIMUM")
@@ -320,9 +321,9 @@ class Athlete:
             """Many tapered curves from roots to tips."""
             c = bpy.data.curves.new(name, "CURVE")
             c.dimensions, c.bevel_depth, c.bevel_resolution, c.resolution_u = "3D", 1., 2, 6
-            for a, b in zip(roots, tips):
+            for a, b, bulge in zip(roots, tips, np.broadcast_to(belly, roots.shape)):
                 u = np.linspace(0, 1, 6)[:, None]
-                line = a + (b - a) * u + belly * np.sin(np.pi * u) + rng.normal(0, .0015, (6, 3)) * u
+                line = a + (b - a) * u + bulge * np.sin(np.pi * u) + rng.normal(0, .0015, (6, 3)) * u
                 sp = c.splines.new("NURBS")
                 sp.points.add(5)
                 for point, xyz, k in zip(sp.points, to_blender(line), (1., 1.1, 1.05, .95, .7, .12)):
@@ -342,7 +343,7 @@ class Athlete:
         if self.style == "bob":                               # falls from the sides and the back of the head to the jaw
             a = rng.uniform(np.radians(82), np.radians(278), 420)
             around = np.stack([np.sin(a) * (half + .004), np.zeros(420), np.cos(a) * (middle[2] - back + .001)], 1)
-            roots = middle + around * .94 + [0, .055, 0] + rng.normal(0, .004, (420, 3))
+            roots = middle + around * .84 + [0, .046, 0] + rng.normal(0, .003, (420, 3))
             tips = middle + around * rng.uniform(.80, 1.02, (420, 1)) + np.stack([np.zeros(420), rng.uniform(-.105, -.085, 420), np.zeros(420)], 1)
             self.attached.append((who, [strands(roots, tips, around * .13, .0046, "bob")]))
             return
@@ -654,6 +655,7 @@ class Scenery:
             box((x, 1.5, 0), (.1, 3.2, 11), bricks if scene == "workshop" and x > 0 or scene == "gym" and x < 0 else walls, side(x))
             box((x * .982, .05, 0), (.02, .10, 11), white, side(x))
         box((0, 1.5, -4.6), (9, 3.2, .1), bricks if scene == "workshop" else walls)
+        box((0, 1.5, 5.5), (9, 3.2, .1), walls)
         box((0, 3.1, 0), (9, .1, 11), material("ceiling", (.8, .8, .8), .9)) if scene in ("clinic", "home") else None
 
         def poster(x, z, w, h):

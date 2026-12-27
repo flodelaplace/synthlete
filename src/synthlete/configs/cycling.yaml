@@ -29,7 +29,7 @@ camera:
   azimuth: {uniform: [45, 75]}               # 90 = side view, 0 = front view
   side: {choice: [left, right]}
   height: {uniform: [0.8, 1.35]}
-  distance: {uniform: [2.8, 3.8]}
+  distance: {uniform: [3.1, 3.9]}
   field_of_view: {uniform: [56, 68]}         # degrees, across the picture
   fps: {choice: [30, 60]}
   type: {choice: [tripod, handheld, car, roadside, drone]}   # the last three need the road scene, elsewhere: handheld
@@ -37,5 +37,7 @@ look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
   scene: {choice: [studio, clinic, gym, home, workshop, road]}
+  helmet: {choice: [true, true, false]}
+  helmet_colour: {choice: [white, black, red, blue, green]}
   hair: {choice: [bald, shaved, short, bob, ponytail, bun, long]}
   hair_colour: {choice: [black, brown, blond, red, grey]}

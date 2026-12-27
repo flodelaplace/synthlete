@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -114,15 +115,20 @@ def _ground_truth(clip: dict, folder: Path, assets: Path) -> dict:
     return result
 
 
+@lru_cache(maxsize=1)
+def _body(folder: Path, device: str):
+    from .body.mhr import MHRBody
+    return MHRBody(folder, device=device)
+
+
 def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", assets=None, device: str = "cpu") -> dict:
     """Everything except the pictures."""
-    from .body.mhr import MHRBody
     from .motion import cycling
     folder, assets = Path(folder), Path(assets or asset_folder())
     folder.mkdir(parents=True, exist_ok=True)
     if settings.get("sport", "cycling") != "cycling":
         raise ValueError(f"no movement yet for {settings['sport']}")
-    body = MHRBody(mhr_folder(assets), device=device)
+    body = _body(mhr_folder(assets), device)
     clip = cycling.ride(body, settings, seed)
     result = _ground_truth(clip, folder, assets)
     width, height, samples = QUALITY[quality]
@@ -150,6 +156,7 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
 def render(folder, xray: bool = False, frames: list[int] | None = None, progress=None) -> None:
     """Blender runs in its own process: it keeps a lot of memory and a crash there does not lose the clip."""
     python = os.environ.get("SYNTHLETE_BLENDER_PYTHON", sys.executable)
+    folder = Path(folder).resolve()                           # Blender on Windows does not read relative paths from here
     command = [python, str(Path(__file__).parent / "render" / "blender.py"), str(folder)]
     command += ["--xray"] * xray + (["--frames", ",".join(map(str, frames))] if frames else [])
     work = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, "PYTHONPATH": ""} if python != sys.executable else None)
@@ -163,6 +170,41 @@ def render(folder, xray: bool = False, frames: list[int] | None = None, progress
                 progress(done)
     if work.wait():
         raise RuntimeError("Blender stopped:\n" + "".join(last))
+    if not any((folder / ("xray" if xray else "frames")).glob("*.jpg")):
+        raise RuntimeError(f"Blender wrote no picture in {folder}:\n" + "".join(last))
+
+
+def photo(settings: dict, folder, seed: int = 0, quality: str = "preview", skeleton: bool = False, assets=None) -> list[Path]:
+    """One picture (and the same with the skeleton), to look at settings without waiting for a video."""
+    settings = {**settings, "motion": {**settings.get("motion", {}), "duration": .4}, "camera": {**settings.get("camera", {}), "fps": 30}}
+    folder = Path(folder)
+    prepare(settings, folder, seed, quality, assets)
+    out = []
+    for name, xray in (("frames", False), ("xray", True))[:2 if skeleton else 1]:
+        render(folder, xray, [6])
+        out.append(folder / name / "00006.jpg")
+    return out
+
+
+def sheet(pictures: list[list[Path]], target, columns: int = 4, captions: list[str] | None = None) -> None:
+    """Pictures side by side."""
+    from matplotlib import font_manager
+    from PIL import Image, ImageDraw, ImageFont
+    flat = [p for group in pictures for p in group]
+    images = [Image.open(p).convert("RGB") for p in flat]
+    w, h, gap = *images[0].size, 6
+    rows = -(-len(images) // columns)
+    out = Image.new("RGB", (columns * (w + gap) - gap, rows * (h + gap) - gap), "white")
+    font = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), h // 16)
+    for i, image in enumerate(images):
+        x, y = i % columns * (w + gap), i // columns * (h + gap)
+        out.paste(image, (x, y))
+        if captions:
+            d = ImageDraw.Draw(out)
+            text = captions[i // len(pictures[0])]
+            d.rounded_rectangle((x + 10, y + 10, x + 26 + d.textlength(text, font=font), y + 22 + h // 16), 6, fill="#1b2430")
+            d.text((x + 18, y + 16 + h // 32), text, font=font, fill="white", anchor="lm")
+    out.save(target, quality=90)
 
 
 def make(settings: dict, folder, seed: int = 0, quality: str = "standard", review: bool = True, keep_pictures: bool = False, assets=None, progress=None) -> dict:

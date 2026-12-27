@@ -41,6 +41,7 @@ CHOICES = {
     ("look", "hair_colour"): ("Hair colour", ["black", "brown", "blond", "red", "grey"]),
     ("look", "outfit"): ("Outfit", ["black", "white", "bright", "long_sleeves"]),
     ("look", "helmet"): ("Helmet", [True, False]),
+    ("look", "helmet_colour"): ("Helmet colour", ["black", "white", "red", "blue", "green"]),
     ("bike", "colour"): ("Bike colour", ["black", "white", "red", "blue", "green"]),
 }
 GROUPS = {"body": "Body", "bike": "Position on the bike", "motion": "Movement", "camera": "Camera", "look": "Look"}

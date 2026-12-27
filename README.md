@@ -1,44 +1,205 @@
 # Synthlete
 
-Synthetic sports videos with OpenSim joint angles as ground truth.
+**Synthetic sports videos with true joint angles from OpenSim.**
 
-Synthlete is meant to measure how accurately software reads human movement from video. It will generate a realistic
-clip of an athlete, together with the exact joint angles, computed by OpenSim from anatomical markers on the body. Two
-sports come first: cycling and running.
+Choose an athlete, a movement, a camera and a place. Synthlete makes the video and gives the joint angles that go with
+it, computed by OpenSim on a skeleton sized for that athlete. Use it to measure how well software reads human movement
+from video.
 
-> **Early development.** Drawing parameters and scoring work today. Generating videos does not yet.
+![A synthetic rider, the OpenSim skeleton inside the body, and the joint angles](docs/hero.gif)
 
-## What works today
+*Left: the video to analyse. Right: the OpenSim skeleton of the same rider. Below: the true angles.*
+
+> **Early version.** Cycling works from start to finish. Running comes next.
+
+## Why
+
+Checking a markerless system in a laboratory takes cameras, markers and volunteers, and only a few conditions can be
+tried. Here the truth is known by construction, and one thing can change at a time: the viewpoint, the clothes, the
+saddle height. Most synthetic datasets give the raw joint rotations of an animation character. Synthlete gives
+**biomechanical angles**, in the conventions of a published OpenSim model, so they compare directly with a `.mot` file.
+
+![Twelve riders drawn at random](docs/athletes.jpg)
+
+*Twelve riders drawn at random with the default settings. None was picked or removed.*
+
+## Install
+
+Python 3.13 is needed to make videos (Blender's Python package requires it). Linux or Windows. A graphics card is
+strongly recommended for rendering.
 
 ```bash
-pip install -e .
-synthlete doctor                       # what is ready on this machine
-synthlete sample cycling -n 3 --seed 1 # three random cyclists, as parameters
-synthlete score truth.mot estimate.mot # error for each joint angle
+git clone https://github.com/flodelaplace/synthlete
+cd synthlete
+pip install -e ".[generate]"
+synthlete setup      # downloads the body model and the OpenSim model, about 750 MB, once
+synthlete doctor     # says what is ready on this machine
 ```
 
-`score` reads OpenSim `.mot` files and CSV files with a `time` column in seconds. It reports the RMSE, the constant
-offset and the range of motion error. It never shifts a curve to improve a result.
+Scoring alone works with any Python from 3.10: `pip install -e .`
 
-Every parameter can be fixed, drawn from a range or picked from a list. The same seed always gives the same clip, and
-changing one parameter leaves the others untouched. See `src/synthlete/configs/`.
+## Make a clip
+
+### With the page
+
+```bash
+synthlete ui
+```
+
+![The page: settings on the left, live athlete on the right](docs/page.png)
+
+Move the settings, turn the athlete around, press **Make the video**. The page runs on your computer only.
+
+### With commands
+
+```bash
+synthlete generate cycling -n 10 --seed 1          # ten random riders
+synthlete generate my_settings.yaml -n 10          # with your own settings
+synthlete photo cycling -n 12                      # pictures only, to look before rendering
+synthlete generate cycling --sweep camera.azimuth=30,60,90     # same rider, only the viewpoint changes
+```
+
+Each clip is a folder:
+
+| File | What it holds |
+|---|---|
+| `video.mp4` | The video to analyse |
+| `angles.mot` | **The truth**: OpenSim angles in degrees, for every picture |
+| `review.mp4` | Video, skeleton and curves together, to check with your own eyes |
+| `model.osim`, `markers.trc` | The scaled OpenSim model and the landmarks, to run your own analysis |
+| `points.npz` | Joint centres in 3D (metres) and in the picture (pixels) |
+| `camera.json` | Lens, position and orientation of the camera for every picture |
+| `settings.yaml` | Everything needed to make the same clip again |
+
+### Score a method
+
+```bash
+synthlete score clips/cycling_1_0000/angles.mot my_estimate.mot
+```
+
+It reports the error, the constant offset and the range of motion error for each angle. It never shifts a curve to
+improve a result.
+
+## One setting at a time
+
+Every setting is a fixed value, a random range or a list of choices:
+
+```yaml
+bike:
+  trunk_angle: 42                  # fixed
+  elbow_flexion: {uniform: [8, 55]}   # a new value for each rider
+look:
+  scene: {choice: [gym, road]}
+```
+
+The same seed always gives the same rider, and changing one setting leaves the others untouched.
+
+![Same rider, three trunk angles, with the skeleton](docs/trunk.jpg)
+![Same rider, four viewpoints](docs/viewpoints.jpg)
+![Same rider, three builds](docs/builds.jpg)
+![Same rider, three cameras: tripod, following vehicle, drone](docs/cameras.jpg)
+![Seven haircuts](docs/hair.jpg)
+
+<!-- settings -->
+<details><summary><b>All the settings</b></summary>
+
+| Setting | Range | What it does |
+|---|---|---|
+| **Body** | | |
+| `body.height` | 1.45 to 2.05 m | Height. Standing height |
+| `body.bmi` | 17 to 36  | Build (BMI). Lean to heavy |
+| `body.figure` | -1.2 to 1.2  | Figure. -1 = typical man, 1 = typical woman |
+| `body.shape_spread` | 0 to 2  | Variety of proportions. 0 = average body, 1 = natural differences in limb length and width |
+| **Position on the bike** | | |
+| `bike.crank_length` | 0.15 to 0.185 m | Crank length |
+| `bike.knee_flexion_min` | 15 to 55 ° | Knee at full extension. Sets the saddle height: a small angle is a high saddle |
+| `bike.trunk_angle` | 20 to 65 ° | Trunk angle. From horizontal |
+| `bike.elbow_flexion` | 3 to 90 ° | Elbow flexion |
+| `bike.saddle_setback` | 0.1 to 0.3 m | Saddle setback. Hips behind the bottom bracket |
+| `bike.hand_width` | 0.3 to 0.48 m | Bar width |
+| `bike.toe_out` | -5 to 20 ° | Toes outwards |
+| `bike.colour` | black, white, red, blue, green | Bike colour |
+| **Movement** | | |
+| `motion.cadence` | 45 to 125 rpm | Cadence |
+| `motion.ankle_range` | 5 to 45 ° | Ankle movement. Total movement during a turn |
+| `motion.ankle_phase` | 200 to 340 ° | Ankle timing. Crank angle where the ankle is the most extended |
+| `motion.toe_down` | -5 to 35 ° | Toes down. Mean pitch of the foot |
+| `motion.knee_out` | -0.05 to 0.08 m | Knees outwards. Mean sideways position |
+| `motion.knee_sway` | 0 to 0.04 m | Knee sway. Sideways movement during a turn |
+| `motion.knee_sway_phase` | 0 to 360 ° | Knee sway timing. Crank angle where the knee is the furthest out |
+| `motion.pelvis_rock` | 0 to 8 ° | Pelvis rocking. Each way |
+| `motion.gaze` | -60 to 10 ° | Gaze. 0 = straight ahead, negative = down |
+| `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
+| `motion.cycle_variability` | 0 to 3  | Turn to turn variation. 1 = natural |
+| `motion.fatigue` | 0 to 2  | Fatigue. Drift until the end of the clip |
+| `motion.duration` | 2 to 30 s | Duration |
+| **Camera** | | |
+| `camera.azimuth` | 10 to 170 ° | Viewpoint. 0 = from the front, 90 = from the side, 180 = from behind |
+| `camera.height` | 0.3 to 2.5 m | Camera height |
+| `camera.distance` | 2.4 to 6 m | Distance |
+| `camera.field_of_view` | 35 to 90 ° | Field of view. Phone: about 60 to 70 |
+| `camera.side` | left, right | Side filmed |
+| `camera.type` | tripod, handheld, car, roadside, drone | Camera |
+| `camera.fps` | 25, 30, 50, 60 | Frames per second |
+| **Look** | | |
+| `look.scene` | studio, clinic, gym, home, workshop, road | Scenery |
+| `look.skin` | very_light, light, medium, dark, very_dark | Skin |
+| `look.hair` | bald, shaved, short, bob, ponytail, bun, long | Hair |
+| `look.hair_colour` | black, brown, blond, red, grey | Hair colour |
+| `look.outfit` | black, white, bright, long_sleeves | Outfit |
+| `look.helmet` | true, false | Helmet |
+| `look.helmet_colour` | black, white, red, blue, green | Helmet colour |
+
+</details>
+<!-- /settings -->
+
+## How exact is the truth?
+
+We bend one joint of the avatar by a known angle, run the full OpenSim chain, and compare. Ten people of different
+sizes and builds:
+
+![OpenSim minus imposed angle for ten people](docs/truth.png)
+
+The largest error is 0.4° at the hip, 0.3° at the ankle, 1.7° at the knee and 1.4° at the elbow. Run it yourself with
+`python tools/check_truth.py`.
+
+How it works:
+
+1. Landmarks are read on the standing avatar, and attached to its bones. Skin sliding does not blur the truth.
+2. The [Rajagopal, Lai, Uhlrich 2023](https://github.com/opensim-org/opensim-models/tree/master/Models/Rajagopal) model
+   is scaled to the avatar. Its joint centres and its knee and ankle axes are placed where the avatar has them.
+3. Inverse kinematics is solved for every picture, with most of the weight on the pelvis and the legs.
+
+## What it is not
+
+- An avatar is not a patient. The angles are exact for the avatar. A good score here does **not** replace a comparison
+  with laboratory motion capture on real people.
+- The knee of the avatar is a plain hinge, so the truth holds no knee valgus or tibial rotation.
+- The model has one joint in the back and none in the neck or the shoulder blades. Legs and pelvis are followed to a few
+  millimetres, the arms less closely: use shoulder angles with care. In the review video, the skull is placed on the
+  head of the avatar for the picture only.
+- Clothes are tight and do not flap. There is no motion blur yet.
+- Hand positions other than the hoods, and riding out of the saddle, are not there yet.
 
 ## Roadmap
 
-- [x] Parameters, seeds and one-factor sweeps
-- [x] Scoring
-- [x] Cycling: body and movement
-- [ ] Cycling: bike and rendering
-- [ ] OpenSim ground truth and its own measured precision
+- [x] Cycling: body, movement, bike, places, cameras
+- [x] OpenSim truth and its precision
+- [x] Page, pictures, sweeps, review video
 - [ ] Running
-- [ ] Skin, clothing, places, light, handheld phone, second body model
-- [ ] Fixed public test set with a DOI
+- [ ] Riding out of the saddle, time trial position
+- [ ] A fixed public test set with a DOI
+- [ ] Loose clothes, motion blur, phone compression
 
-## What the ground truth is, and is not
+## Licences and thanks
 
-An avatar has no bones. The angles are exact for the avatar, in the conventions of the OpenSim model. They are not a
-medical image, and a good score here does not replace a comparison with laboratory motion capture on real people.
+The code is under Apache 2.0. The bike, the rooms, the road and the clothes are drawn by this code: no picture or 3D file
+is taken from elsewhere. Two things are downloaded from their official sources by `synthlete setup`, and are not
+redistributed here:
 
-## Licence
+- [MHR](https://github.com/facebookresearch/MHR), the body model by Meta, Apache 2.0.
+- The OpenSim model and its bones, from [opensim-models](https://github.com/opensim-org/opensim-models). If you publish results,
+  please cite [Rajagopal 2016](https://doi.org/10.1109/TBME.2016.2586891), [Lai 2017](https://doi.org/10.1007/s10439-017-1920-7)
+  and [Uhlrich 2022](https://doi.org/10.1038/s41598-022-13386-9).
 
-Code: Apache 2.0. Body models, bikes and scenery keep their own licences and are downloaded from their sources.
+Rendering uses [Blender](https://www.blender.org) (GPL) and angles use [OpenSim](https://opensim.stanford.edu) (Apache 2.0).

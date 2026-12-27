@@ -24,6 +24,8 @@ jobs:
       - run: synthlete doctor
       - run: pytest -q
       - run: synthlete generate examples/short.yaml --quality preview -o clips
+      - run: synthlete photo examples/short.yaml --sweep look.hair=bald,shaved,short,bob,ponytail,bun,long -o clips/hair
+      - run: synthlete photo examples/short.yaml --sweep look.scene=studio,clinic,gym,home,workshop,road -o clips/scenes
       - uses: actions/upload-artifact@v4
         with:
           name: clip-${{ runner.os }}
