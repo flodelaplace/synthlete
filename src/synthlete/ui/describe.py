@@ -40,6 +40,7 @@ CHOICES = {
     ("look", "hair"): ("Hair", ["bald", "shaved", "short", "curly", "bob", "ponytail", "bun", "long"]),
     ("look", "hair_colour"): ("Hair colour", ["black", "brown", "blond", "red", "grey"]),
     ("look", "outfit"): ("Outfit", ["black", "white", "bright", "long_sleeves"]),
+    ("look", "fit"): ("Clothes", ["tight", "loose"]),
     ("look", "helmet"): ("Helmet", [True, False]),
     ("look", "helmet_colour"): ("Helmet colour", ["black", "white", "red", "blue", "green"]),
     ("bike", "colour"): ("Bike colour", ["black", "white", "red", "blue", "green"]),

@@ -127,6 +127,7 @@ class Athlete:
         self.j = {n: z["rest_joints"][names.index(n)].astype(float) for n in names}
         self.skin = look.get("skin", "light")
         self.outfit = {"sleeve": .72, **OUTFIT[look.get("outfit", "black")]}
+        self.baggy = look.get("fit", "tight") == "loose"
         self.style, self.hair = look.get("hair", "short"), HAIR[look.get("hair_colour", "brown")]
         self.regions()
         self.object = mesh_object("body", self.dress(z["vertices"][0].astype(float)), self.faces.tolist(), self.xray_material() if xray else self.material())
@@ -158,10 +159,10 @@ class Athlete:
         depth = p[head][:, 2]
         self.arm, self.head, self.eye = arm, head & ~arm, eye
         front = (p[:, 2] - depth.min()) / (depth.max() - depth.min())
-        shorts = np.where(arm, -1., np.clip(np.minimum(.72 - thigh, (hips[1] + .10 - p[:, 1]) * 4), -1, 1))
+        shorts = np.where(arm, -1., np.clip(np.minimum((.46 if self.baggy else .72) - thigh, (hips[1] + .10 - p[:, 1]) * 4), -1, 1))
         # the forearm hangs below the hips and must not be taken for shorts, nor the sleeve for the trunk
         lower = side(lambda s: along(j[f"{s}_lowarm"], j[f"{s}_wrist"]))
-        sleeve = self.outfit["sleeve"]
+        sleeve = self.outfit["sleeve"] if not self.baggy or self.outfit["sleeve"] > 1 else .42
         cuff = np.where(lower > .05, -1., sleeve - upper) if sleeve <= 1 else np.where(lower < .2, .5, .93 - lower)
         jersey = np.where(arm, cuff, np.minimum((p[:, 1] - hips[1] - .03) * 4, (neck + .035 - p[:, 1]) * 8))
         hair = np.clip((p[:, 1] - eye[1] - np.interp(front, [0, .3, .5, .72, .9, 1], [-.055, -.03, .02, .05, .068, .075])) * 10, -1, 1)
@@ -183,7 +184,9 @@ class Athlete:
         self.a, self.b = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
         self.count = np.maximum(np.bincount(self.a, minlength=len(p)), 1)[:, None]
         f["trunk"] = self.relax(f["trunk"][:, None], None, 6)[:, 0]
-        self.lift, self.loose = self.relax(lift[:, None], None, 2)[:, 0], f["jersey"] > .05
+        if self.baggy:                                         # under loose clothes the body keeps its shape
+            lift[(f["shorts"] > 0) | (f["jersey"] > 0)] = 0.
+        self.lift, self.loose = self.relax(lift[:, None], None, 2)[:, 0], (f["jersey"] > .05) & (not self.baggy)
 
     def relax(self, x, where, times):
         for _ in range(times):
@@ -477,6 +480,36 @@ class Athlete:
             m = pose(*rigid(self.rest[who], x[who]))
             for o in parts:
                 o.matrix_world = m
+
+
+class Clothes:
+    """T-shirt and shorts, whose folds were worked out before the pictures."""
+
+    def __init__(self, z, look):
+        outfit, self.items = OUTFIT[look.get("outfit", "black")], []
+        for name, colour, weave in (("shorts", outfit["shorts"], 900.), ("shirt", outfit["jersey"], 700.)):
+            if f"{name}_points" not in z:
+                continue
+            m = material(name, colour, .88)
+            t = m.node_tree
+            surface = t.nodes["Principled BSDF"]
+            surface.inputs["Sheen Weight"].default_value = .25
+            noise, bump = t.nodes.new("ShaderNodeTexNoise"), t.nodes.new("ShaderNodeBump")
+            noise.inputs["Scale"].default_value = weave
+            bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = .18, .0006
+            t.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+            t.links.new(bump.outputs["Normal"], surface.inputs["Normal"])
+            o = mesh_object(name, z[f"{name}_points"][0], z[f"{name}_faces"], m)
+            for kind, values in (("SMOOTH", {"iterations": 2, "factor": .5}), ("SUBSURF", {"levels": 1, "render_levels": 1}), ("SOLIDIFY", {"thickness": .0016, "offset": 0.})):
+                q = o.modifiers.new(kind.lower(), kind)
+                for k, v in values.items():
+                    setattr(q, k, v)
+            self.items.append((f"{name}_points", o))
+
+    def frame(self, z, at):
+        for key, o in self.items:
+            o.data.vertices.foreach_set("co", to_blender(between(z[key], [at])[0]).astype(np.float32).ravel())
+            o.data.update()
 
 
 class Bones:
@@ -982,6 +1015,7 @@ def main(folder, xray=False, frames=None):
     scenery = Scenery(scene, rng)
     athlete = Athlete(z, look, xray)
     bones = Bones(folder) if xray else None
+    clothes = Clothes(z, look) if not xray else None
     bike = Bike(z, clip, scene != "road") if clip["sport"] == "cycling" else None
     cam = bpy.data.cameras.new("camera")
     cam.sensor_width, cam.sensor_fit, cam.clip_start = 36., "HORIZONTAL", .05
@@ -1012,6 +1046,8 @@ def main(folder, xray=False, frames=None):
             now = {k: between(z[k], [at])[0] for k in ("vertices", "crank_angle", "pedal_pitch")}
             athlete.frame(now["vertices"].astype(float))
             travelled = speed * at / clip["fps"]
+            if clothes:
+                clothes.frame(z, at)
             if bones:
                 bones.frame(i)
             if bike:

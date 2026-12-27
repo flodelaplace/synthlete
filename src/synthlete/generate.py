@@ -163,7 +163,15 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     heel = {c: clip["joint_names"].index(f"{c}_subtalar") for c in "lr"}
     foot = lambda j, c: j[..., ball[c], :] - j[..., heel[c], :]
     pitch = np.stack([-np.arctan2(foot(clip["joints"], c)[:, 1], foot(clip["joints"], c)[:, 2]) + np.arctan2(foot(clip["rest_joints"], c)[1], foot(clip["rest_joints"], c)[2]) for c in "lr"], 1)
-    np.savez(folder / "clip.npz", **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle")},
+    look, clothes = settings.get("look", {}), {}
+    fit = look.get("fit", "tight")
+    if fit not in ("tight", "loose"):
+        raise ValueError(f"look.fit is tight or loose, not {fit}")
+    if fit == "loose":
+        from .motion import cloth
+        for name, c in cloth.dress(clip, sleeve=2. if look.get("outfit") == "long_sleeves" else .60, seed=seed).items():
+            clothes |= {f"{name}_faces": c["faces"], f"{name}_points": c["points"].astype(np.float32)}
+    np.savez(folder / "clip.npz", **clothes, **{k: np.asarray(clip[k], np.float32) for k in ("vertices", "rest", "rest_joints", "crank_angle", "hands", "knuckles", "saddle")},
              faces=clip["faces"], joint_names=clip["joint_names"], pedal_pitch=pitch.astype(np.float32))
     info = {"sport": "cycling", "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": settings.get("look", {}) | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
             "checks": clip["checks"], "bottom_bracket": cycling.BB_HEIGHT, "speed": speed, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
