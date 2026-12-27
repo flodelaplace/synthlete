@@ -1,5 +1,6 @@
 import io
 import urllib.error
+import zipfile
 
 import pytest
 
@@ -52,3 +53,15 @@ def test_the_body_model_is_asked_again(monkeypatch, tmp_path):
     codes += [1, 1, 1]
     with pytest.raises(RuntimeError, match="setup again"):
         assets.setup(tmp_path, say=lambda text: None)
+
+
+def test_the_archive_helps_when_github_is_busy(monkeypatch, tmp_path):
+    packed, top = io.BytesIO(), f"opensim-models-{assets._COMMIT}"
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr(f"{top}/Models/Rajagopal/{assets.MODEL}", "<mesh_file>femur.vtp</mesh_file>")
+        z.writestr(f"{top}/Geometry/femur.vtp", "bone")
+    monkeypatch.setattr(assets, "missing", lambda folder: ["OpenSim model"])
+    _server(monkeypatch, [503] * 5 + [packed.getvalue()])
+    assets.setup(tmp_path, say=lambda text: None)
+    assert (tmp_path / "opensim" / "Geometry" / "femur.vtp").read_bytes() == b"bone"
+    assert not list(tmp_path.rglob("*.part"))

@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import http.client
 import re
+import shutil
 import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -51,6 +53,28 @@ def _fetch(url: str, target: Path) -> None:
     part.replace(target)                      # a file that exists is a complete file
 
 
+def _opensim(folder: Path) -> None:
+    """The model, then the bones it names."""
+    _fetch(f"{_MODELS}/Models/Rajagopal/{MODEL}", folder / MODEL)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda n: _fetch(f"{_MODELS}/Geometry/{n}", folder / "Geometry" / n), _bones(folder / MODEL)))
+
+
+def _opensim_archive(folder: Path) -> None:
+    """The same files from the archive of the whole project: larger, but served by other machines."""
+    archive, top = folder / "opensim-models.zip.part", f"opensim-models-{_COMMIT}"
+    request = urllib.request.Request(f"https://codeload.github.com/opensim-org/opensim-models/zip/{_COMMIT}", headers={"User-Agent": "synthlete"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer, archive.open("wb") as out:
+            shutil.copyfileobj(answer, out, 1 << 20)
+        with zipfile.ZipFile(archive) as z:
+            (folder / MODEL).write_bytes(z.read(f"{top}/Models/Rajagopal/{MODEL}"))
+            for name in _bones(folder / MODEL):
+                (folder / "Geometry" / name).write_bytes(z.read(f"{top}/Geometry/{name}"))
+    finally:
+        archive.unlink(missing_ok=True)
+
+
 def setup(folder: Path, say=print) -> None:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -60,11 +84,12 @@ def setup(folder: Path, say=print) -> None:
         return
     if "OpenSim model" in wanted:
         say("OpenSim model and bones (Rajagopal, Lai, Uhlrich 2023)...")
-        bones = folder / "opensim" / "Geometry"
-        bones.mkdir(parents=True, exist_ok=True)
-        _fetch(f"{_MODELS}/Models/Rajagopal/{MODEL}", folder / "opensim" / MODEL)
-        with ThreadPoolExecutor(8) as pool:
-            list(pool.map(lambda n: _fetch(f"{_MODELS}/Geometry/{n}", bones / n), _bones(folder / "opensim" / MODEL)))
+        (folder / "opensim" / "Geometry").mkdir(parents=True, exist_ok=True)
+        try:
+            _opensim(folder / "opensim")
+        except (OSError, http.client.HTTPException) as problem:
+            say(f"GitHub is busy ({problem}). Taking the whole archive instead, this is longer...")
+            _opensim_archive(folder / "opensim")
     if "body model" in wanted:
         say("MHR body model (Meta, Apache 2.0)...")
         for wait in (10, 40, None):
