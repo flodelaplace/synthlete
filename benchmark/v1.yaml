@@ -1,0 +1,20 @@
+# The public part of the first Synthlete benchmark. Made with: python tools/benchmark.py make benchmark/v1.yaml folder
+# `athletes` are the numbers of the random draws that are kept: `check` refuses a draw whose body cannot do the
+# movement asked, or that leaves the picture. Nothing was removed for its look or for the score of any software.
+name: synthlete-v1
+quality: standard
+parts:
+  cycling_random: {config: cycling, count: 10, seed: 1041, athletes: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10], checked: true}
+  cycling_aero: {config: cycling_aero, count: 5, seed: 2244, athletes: [0, 1, 2, 3, 4], checked: true}
+  cycling_standing: {config: cycling_standing, count: 5, seed: 3306, athletes: [0, 1, 2, 3, 4], checked: true}
+  cycling_view: {config: cycling, count: 2, change: {camera.azimuth: [45, 60, 90]}, fixed: {camera.type: tripod}, seed: 4006, athletes: [1, 2], checked: true}
+  cycling_clothes: {config: cycling, count: 3, change: {look.fit: [tight, loose]}, seed: 5243, athletes: [0, 1, 2], checked: true}
+  running_random: {config: running, count: 14, seed: 6281, athletes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], checked: true}
+  running_view: {config: running, count: 2, change: {camera.azimuth: [45, 60, 90]}, fixed: {camera.type: tripod, look.scene: gym}, seed: 7083, athletes: [0, 1], checked: true}
+  running_clothes: {config: running, count: 2, change: {look.fit: [tight, loose]}, fixed: {look.scene: gym}, seed: 8088, athletes: [0, 1], checked: true}
+  squat_two_legs: {config: squat, count: 3, seed: 9278, athletes: [0, 1, 2], checked: true}
+  squat_overhead: {config: squat_overhead, count: 3, seed: 10210, athletes: [0, 1, 2], checked: true}
+  squat_barbell: {config: squat_barbell, count: 3, seed: 11026, athletes: [0, 1, 2], checked: true}
+  squat_single_leg: {config: squat_single_leg, count: 3, seed: 12324, athletes: [0, 1, 2], checked: true}
+  squat_view: {config: squat, count: 2, change: {camera.azimuth: [30, 50, 70]}, fixed: {camera.type: tripod}, seed: 13042, athletes: [0, 1], checked: true}
+  squat_clothes: {config: squat, count: 3, change: {look.fit: [tight, loose]}, seed: 14337, athletes: [0, 1, 2], checked: true}
