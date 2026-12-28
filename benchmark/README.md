@@ -1,14 +1,15 @@
 # Synthlete benchmark v1
 
-100 videos of 80 synthetic athletes, with their OpenSim joint angles.
+156 videos of 87 synthetic athletes, with their OpenSim joint angles: 100 filmed by one camera, and 7 athletes filmed by 8
+synchronised cameras in a laboratory.
 **In preparation: not published yet.**
 
-| | Videos |
-|---|---|
-| Cycling: on the hoods, time trial, out of the saddle | 40 |
-| Running: treadmill, laboratory, track, trail, road | 30 |
-| Squats: arms in front, overhead, barbell, one leg | 30 |
-| Different athletes | 80 |
+| | One camera | Laboratory, 8 cameras |
+|---|---|---|
+| Cycling: on the hoods, time trial, out of the saddle | 40 | 16 |
+| Running: treadmill, laboratory, track, trail, road | 30 | 24 |
+| Squats: arms in front, overhead, barbell, one leg | 30 | 16 |
+| Different athletes | 80 | 7 |
 
 Videos are 1280 × 720, 30 pictures per second (some running at 60), 8 seconds. Runners who cross the picture in front of a
 fixed camera are seen for a shorter time.
@@ -20,10 +21,25 @@ fixed camera are seen for a shorter time.
 | `*_random`, `*_more`, `cycling_aero`, `cycling_standing`, `squat_two_legs`... | How good is the method on varied people, places and cameras? |
 | `*_view` | Same person, same movement: what does the viewpoint change? |
 | `*_clothes` | Same person, same movement: what do loose clothes change? |
+| `lab_*` | 8 fixed cameras, same instant: how good is triangulation, and how many cameras are enough? |
 
 Each clip is a folder with `video.mp4`, `angles.mot` (the truth), `markers.trc`, `points.npz` (joint centres in 3D and in
 the picture), `camera.json`, `settings.yaml`, and `events.csv` for running and squats. `index.csv` lists all the clips.
 The scaled OpenSim model is not in the set: `synthlete generate` makes it again from the settings.
+
+## The laboratory
+
+![Eight cameras around a cyclist](laboratory.jpg)
+
+Eight fixed cameras film the same instant, 45° apart. They hold two set-ups of four, to compare on the same movement:
+
+| Set-up | Cameras |
+|---|---|
+| Diagonal, three-quarter front and back | `front_left`, `front_right`, `back_left`, `back_right` |
+| Frontal and sagittal planes | `front`, `back`, `left`, `right` |
+
+These clips have a `videos/` folder instead of `video.mp4`, and a `calibration/` folder for Pose2Sim, EasyMocap, Qualisys
+readers, and plain matrices. The cameras start together. Two runners cross the volume over the ground, one is on a treadmill.
 
 ## How the clips were chosen
 

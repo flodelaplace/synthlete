@@ -33,7 +33,7 @@ def get(settings: dict, path: str):
     return settings
 
 
-def config_of(part: dict) -> dict:
+def config_of(part: dict, laboratory: list | None = None) -> dict:
     config = params.load(part["config"])
     if config["sport"] in FPS:
         config = params.set_value(config, "camera.fps", FPS[config["sport"]])
@@ -41,6 +41,8 @@ def config_of(part: dict) -> dict:
         config = params.set_value(config, path, value)
     for path, values in part.get("change", {}).items():
         config = params.set_value(config, path, {"each": values})
+    if part.get("laboratory"):
+        config = {**params.set_value(config, "look.scene", "lab"), "cameras": laboratory}
     return config
 
 
@@ -48,7 +50,7 @@ def clips(plan: dict):
     """(name, seed of the clip, settings) of every clip of the list."""
     for title, part in plan["parts"].items():
         for number, i in enumerate(part["athletes"]):
-            for name, k, settings, what in params.batch(config_of(part), i + 1, part["seed"]):
+            for name, k, settings, what in params.batch(config_of(part, plan.get("laboratory")), i + 1, part["seed"]):
                 if k == i:
                     yield f"{title}_{number + 1:02d}" + (f"_{what.split()[-1]}" if what else ""), part["seed"] * 100003 + i, settings
 
@@ -119,7 +121,7 @@ def check(path: Path, folder: Path, only: list[str]) -> None:
     for title, part in data["parts"].items():
         if only and title not in only or part.get("checked"):
             continue
-        kept, i, config = [], 0, config_of(part)
+        kept, i, config = [], 0, config_of(part, data.get("laboratory"))
         while len(kept) < part["count"]:
             why = ""
             for name, k, settings, _ in params.batch(config, i + 1, part["seed"]):
@@ -166,17 +168,23 @@ def pack(path: Path, folder: Path) -> None:
     for name in names:
         source, target = folder / "clips" / name, out / name
         target.mkdir(parents=True, exist_ok=True)
-        for file in PUBLIC:
-            if (source / file).exists():
-                shutil.copyfile(source / file, target / file)
-        info, digest = json.loads((source / "clip.json").read_text()), hashlib.sha256((target / "video.mp4").read_bytes()).hexdigest()
-        row = {"clip": target.name, "sport": info["sport"], "fps": info["fps"], "pictures": info["pictures"]}
+        for file in [source / f for f in PUBLIC] + [f for part in ("videos", "calibration") for f in sorted((source / part).rglob("*"))]:
+            if file.is_file():
+                copy = target / file.relative_to(source)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(file, copy)
+        info = json.loads((source / "clip.json").read_text())
+        row = {"clip": target.name, "sport": info["sport"], "fps": info["fps"], "pictures": info["pictures"], "videos": len(info.get("cameras", [0]))}
         s = yaml.safe_load((source / "settings.yaml").read_text())
         row |= {k.split(".")[-1]: get(s, k) for k in ("body.height", "body.bmi", "body.figure", "camera.azimuth", "camera.side", "camera.type", "look.skin", "look.outfit", "look.fit", "look.scene")}
-        index.append({**row, "sha256": digest})
+        if info.get("cameras"):                                # one viewpoint makes no sense for eight cameras
+            row |= {"azimuth": "", "side": "", "type": "fixed"}
+        index.append(row)
     keys = list(dict.fromkeys(k for r in index for k in r))
     (out / "index.csv").write_text("\n".join([",".join(keys), *(",".join(str(round(r[k], 3) if isinstance(r.get(k), float) else r.get(k, "")) for k in keys) for r in index)]) + "\n")
-    print(f"{len(index)} clips, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.0f} MB in {out}")
+    files = sorted(f for f in out.rglob("*") if f.is_file() and f.name != "SHA256SUMS")
+    (out / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(out).as_posix()}\n" for f in files))
+    print(f"{len(index)} clips, {sum(r['videos'] for r in index)} videos, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.0f} MB in {out}")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,43 @@
 # The first Synthlete benchmark. Made with: python tools/benchmark.py make benchmark/v1.yaml folder
 # `athletes` are the numbers of the random draws that are kept: `check` refuses a draw whose body cannot do the
 # movement asked, or that leaves the picture. Nothing was removed for its look or for the score of any software.
+# The laboratory: 8 fixed cameras that film the same instant. Two set-ups of 4 in one: diagonal (front_left, front_right,
+# back_left, back_right) and along the frontal and sagittal planes (front, back, left, right).
 name: synthlete-v1
 quality: standard
+laboratory:
+- name: front
+  azimuth: 0
+  distance: 3.8
+  height: 1.2
+- name: front_left
+  azimuth: 45
+  distance: 3.8
+  height: 1.2
+- name: left
+  azimuth: 90
+  distance: 3.8
+  height: 1.2
+- name: back_left
+  azimuth: 135
+  distance: 3.8
+  height: 1.2
+- name: back
+  azimuth: 180
+  distance: 3.8
+  height: 1.2
+- name: back_right
+  azimuth: -135
+  distance: 3.8
+  height: 1.2
+- name: right
+  azimuth: -90
+  distance: 3.8
+  height: 1.2
+- name: front_right
+  azimuth: -45
+  distance: 3.8
+  height: 1.2
 parts:
   cycling_random: {config: cycling, count: 10, seed: 1041, athletes: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10], checked: true}
   cycling_aero: {config: cycling_aero, count: 5, seed: 2244, athletes: [0, 1, 2, 3, 4], checked: true}
@@ -26,3 +61,9 @@ parts:
   squat_overhead_more: {config: squat_overhead, count: 1, seed: 55955507, athletes: [0], checked: true}
   squat_barbell_more: {config: squat_barbell, count: 2, seed: 77800697, athletes: [0, 1], checked: true}
   squat_single_leg_more: {config: squat_single_leg, count: 1, seed: 63890215, athletes: [0], checked: true}
+  lab_cycling: {config: cycling, count: 1, laboratory: true, fixed: {motion.duration: 6}, seed: 21001, athletes: [0], checked: true}
+  lab_cycling_aero: {config: cycling_aero, count: 1, laboratory: true, fixed: {motion.duration: 6}, seed: 22001, athletes: [0], checked: true}
+  lab_running: {config: running, count: 2, laboratory: true, fixed: {look.treadmill: false, camera.fps: 60}, seed: 23001, athletes: [0, 1], checked: true}
+  lab_treadmill: {config: running, count: 1, laboratory: true, fixed: {look.treadmill: true, motion.duration: 6, camera.fps: 30}, seed: 24001, athletes: [0], checked: true}
+  lab_squat: {config: squat, count: 1, laboratory: true, seed: 25001, athletes: [0], checked: true}
+  lab_squat_barbell: {config: squat_barbell, count: 1, laboratory: true, seed: 26001, athletes: [0], checked: true}
