@@ -1,4 +1,4 @@
-# The public part of the first Synthlete benchmark. Made with: python tools/benchmark.py make benchmark/v1.yaml folder
+# The first Synthlete benchmark. Made with: python tools/benchmark.py make benchmark/v1.yaml folder
 # `athletes` are the numbers of the random draws that are kept: `check` refuses a draw whose body cannot do the
 # movement asked, or that leaves the picture. Nothing was removed for its look or for the score of any software.
 name: synthlete-v1
@@ -18,3 +18,11 @@ parts:
   squat_single_leg: {config: squat_single_leg, count: 3, seed: 12324, athletes: [0, 1, 2], checked: true}
   squat_view: {config: squat, count: 2, change: {camera.azimuth: [30, 50, 70]}, fixed: {camera.type: tripod}, seed: 13042, athletes: [0, 1], checked: true}
   squat_clothes: {config: squat, count: 3, change: {look.fit: [tight, loose]}, seed: 14337, athletes: [0, 1, 2], checked: true}
+  cycling_more: {config: cycling, count: 4, seed: 2600904, athletes: [0, 1, 2, 3], checked: true}
+  cycling_aero_more: {config: cycling_aero, count: 2, seed: 96340043, athletes: [0, 1], checked: true}
+  cycling_standing_more: {config: cycling_standing, count: 2, seed: 66553774, athletes: [0, 1], checked: true}
+  running_more: {config: running, count: 6, seed: 15025361, athletes: [0, 1, 2, 5, 6, 7], checked: true}
+  squat_two_legs_more: {config: squat, count: 2, seed: 51368947, athletes: [0, 1], checked: true}
+  squat_overhead_more: {config: squat_overhead, count: 1, seed: 55955507, athletes: [0], checked: true}
+  squat_barbell_more: {config: squat_barbell, count: 2, seed: 77800697, athletes: [0, 1], checked: true}
+  squat_single_leg_more: {config: squat_single_leg, count: 1, seed: 63890215, athletes: [0], checked: true}

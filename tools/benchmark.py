@@ -3,14 +3,13 @@
     python tools/benchmark.py plan   list.yaml            choose the seeds that spread skins, clothes, places and cameras best
     python tools/benchmark.py check  list.yaml folder     work out every movement without pictures, keep the draws that hold
     python tools/benchmark.py make   list.yaml folder     make the videos. The same command goes on where it stopped
-    python tools/benchmark.py pack   list.yaml folder     copy what is published to folder/pack. --hidden: videos only
+    python tools/benchmark.py pack   list.yaml folder     copy what is published to folder/pack
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import secrets
 import shutil
 import sys
 import time
@@ -87,7 +86,7 @@ def plan(path: Path, tries: int = 400) -> None:
                 total += 3 * sum(abs(now[str(v)] / now.total() - 1 / len(options)) for v in options)
             return total
         if "seed" not in part:                                 # every part has its own seeds: never the same athlete twice
-            first = secrets.randbelow(10 ** 8) if data.get("hidden") else 1000 * (order + 1)
+            first = 1000 * (order + 1)
             part["seed"], part["athletes"] = min(range(first, first + tries), key=cost), list(range(count))
             print(title, "ok", flush=True)
         so_far = {what: seen(part["seed"], what) for what in so_far}
@@ -158,26 +157,22 @@ def make(path: Path, folder: Path, free: float, disk: str) -> int:
     return int(bool(failed))
 
 
-def pack(path: Path, folder: Path, hidden: bool) -> None:
+def pack(path: Path, folder: Path) -> None:
     data, out, index = yaml.safe_load(path.read_text()), folder / "pack", []
     names = [name for name, _, _ in clips(data)]
     lacking = [n for n in names if not generate.finished(folder / "clips" / n)]
     if lacking:
         sys.exit(f"{len(lacking)} clips are not made yet: {', '.join(lacking[:5])}...")
-    if hidden:                                                 # neither the name nor the order may help
-        names = [names[i] for i in np.random.default_rng(secrets.randbits(64)).permutation(len(names))]
-        (folder / "key.json").write_text(json.dumps({f"hidden_{i + 1:03d}": n for i, n in enumerate(names)}, indent=1))
-    for i, name in enumerate(names):
-        source, target = folder / "clips" / name, out / (f"hidden_{i + 1:03d}" if hidden else name)
+    for name in names:
+        source, target = folder / "clips" / name, out / name
         target.mkdir(parents=True, exist_ok=True)
-        for file in ("video.mp4",) if hidden else PUBLIC:
+        for file in PUBLIC:
             if (source / file).exists():
                 shutil.copyfile(source / file, target / file)
         info, digest = json.loads((source / "clip.json").read_text()), hashlib.sha256((target / "video.mp4").read_bytes()).hexdigest()
         row = {"clip": target.name, "sport": info["sport"], "fps": info["fps"], "pictures": info["pictures"]}
-        if not hidden:
-            s = yaml.safe_load((source / "settings.yaml").read_text())
-            row |= {k.split(".")[-1]: get(s, k) for k in ("body.height", "body.bmi", "body.figure", "camera.azimuth", "camera.side", "camera.type", "look.skin", "look.outfit", "look.fit", "look.scene")}
+        s = yaml.safe_load((source / "settings.yaml").read_text())
+        row |= {k.split(".")[-1]: get(s, k) for k in ("body.height", "body.bmi", "body.figure", "camera.azimuth", "camera.side", "camera.type", "look.skin", "look.outfit", "look.fit", "look.scene")}
         index.append({**row, "sha256": digest})
     keys = list(dict.fromkeys(k for r in index for k in r))
     (out / "index.csv").write_text("\n".join([",".join(keys), *(",".join(str(round(r[k], 3) if isinstance(r.get(k), float) else r.get(k, "")) for k in keys) for r in index)]) + "\n")
@@ -190,7 +185,6 @@ if __name__ == "__main__":
     p.add_argument("list", type=Path)
     p.add_argument("folder", type=Path, nargs="?")
     p.add_argument("--only", nargs="*", default=[], help="check: only these parts")
-    p.add_argument("--hidden", action="store_true")
     p.add_argument("--keep-free", type=float, default=3., help="stop when the disk has less than this, in GB")
     p.add_argument("--disk", default="/", help="the disk to watch")
     a = p.parse_args()
@@ -201,4 +195,4 @@ if __name__ == "__main__":
     elif a.step == "make":
         sys.exit(make(a.list, a.folder, a.keep_free, a.disk))
     else:
-        pack(a.list, a.folder, a.hidden)
+        pack(a.list, a.folder)

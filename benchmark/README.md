@@ -1,23 +1,23 @@
 # Synthlete benchmark v1
 
-100 videos of synthetic athletes with their OpenSim joint angles: 80 with the angles, and 20 whose angles stay hidden.
+100 videos of 80 synthetic athletes, with their OpenSim joint angles.
 **In preparation: not published yet.**
 
-| | Public | Hidden |
-|---|---|---|
-| Cycling: on the hoods, time trial, out of the saddle | 32 | 8 |
-| Running: treadmill, laboratory, track, trail, road | 24 | 6 |
-| Squats: arms in front, overhead, barbell, one leg | 24 | 6 |
-| Different athletes | 60 | 20 |
+| | Videos |
+|---|---|
+| Cycling: on the hoods, time trial, out of the saddle | 40 |
+| Running: treadmill, laboratory, track, trail, road | 30 |
+| Squats: arms in front, overhead, barbell, one leg | 30 |
+| Different athletes | 80 |
 
 Videos are 1280 × 720, 30 pictures per second (some running at 60), 8 seconds. Runners who cross the picture in front of a
 fixed camera are seen for a shorter time.
 
-## What is in the public part
+## What is in the set
 
 | Parts of [v1.yaml](v1.yaml) | Question |
 |---|---|
-| `*_random`, `cycling_aero`, `cycling_standing`, `squat_two_legs`... | How good is the method on varied people, places and cameras? |
+| `*_random`, `*_more`, `cycling_aero`, `cycling_standing`, `squat_two_legs`... | How good is the method on varied people, places and cameras? |
 | `*_view` | Same person, same movement: what does the viewpoint change? |
 | `*_clothes` | Same person, same movement: what do loose clothes change? |
 
@@ -45,10 +45,10 @@ synthlete score benchmark_folder my_estimates
 
 Do not shift the curves in time or in value before scoring. If you do, say so and give both results.
 
-## The hidden part
+## Everything is open
 
-Only the videos are given, under names without meaning. The settings are not given either: with the settings, Synthlete
-could work out the angles. It tells whether a method was tuned on the public part.
+The angles of all the clips are given, so nothing stops a method from being tuned on them. That is why we ask whether it
+saw them. To test on athletes nobody has seen, make new ones: `synthlete generate cycling -n 20 --seed <your number>`.
 
 ## Limits
 
