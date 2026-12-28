@@ -35,7 +35,7 @@ camera:
 look:
   skin: {choice: [very_light, light, medium, dark, very_dark]}
   outfit: {choice: [black, white, bright, long_sleeves]}
-  fit: {choice: [tight, tight, loose]}       # loose: t-shirt and wide shorts that move
+  fit: {choice: [tight, tight, tight, tight, tight, tight, tight, loose]}   # loose (1 in 8): t-shirt and wide shorts that move
   scene: {choice: [studio, lab, clinic, gym, home, workshop, road]}
   helmet: {choice: [true, true, false]}
   helmet_colour: {choice: [white, black, red, blue, green]}

@@ -23,11 +23,11 @@ def sweep(**values) -> list[str]:
 
 FILMS = {                                          # the film on the first page: one athlete of each sport
     "cycling": ["cycling", "--seed", "4", *sweep(motion__duration=2.6, camera__azimuth=62, camera__distance=2.7, look__scene="workshop", look__fit="tight", look__outfit="bright", camera__type="tripod")],
-    "running": ["running", "--seed", "6", *sweep(motion__duration=2.6, camera__azimuth=70, look__scene="track", camera__type="car", camera__distance=3.2)],
+    "running": ["running", "--seed", "6", *sweep(motion__duration=2.6, motion__elbow_flexion=78, motion__arm_swing=1.05, camera__azimuth=70, look__scene="track", camera__type="car", camera__distance=3.2)],
     "squat": ["squat_barbell", "--seed", "3", *sweep(motion__duration=2.6, camera__azimuth=50, look__scene="gym", camera__distance=3.2)],
 }
 CLEAR = {"look__fit": "tight", "look__outfit": "bright", "look__scene": "gym", "camera__distance": 2.9}
-TRAIL = ["running", "--seed", "6", *sweep(motion__duration=3, look__scene="path", camera__type="car", camera__azimuth=35, camera__distance=3.6)]
+TRAIL = ["running", "--seed", "6", *sweep(motion__duration=3, motion__elbow_flexion=78, motion__arm_swing=1.05, look__scene="path", camera__type="car", camera__azimuth=35, camera__distance=3.6)]
 SHEETS = {
     "athletes": ["cycling", "-n", "12", "--seed", "2"],
     "runners": ["running", "-n", "12", "--seed", "2"],
@@ -76,20 +76,20 @@ def hero(clips: dict, target: Path, width: int = 400, fps: int = 12, seconds: fl
                 d.text((x + at, top - 16), f"{name} {value:.0f}°", font=font(12), fill=colour, anchor="lm")
         pictures.append(page)
     raw = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-framerate", str(fps), "-i", "-"]
-    gif(raw, target, "null", 255, b"".join(p.tobytes() for p in pictures), "diff")
+    gif(raw, target, "null", b"".join(p.tobytes() for p in pictures))
 
 
-def gif(source: list[str], target: Path, change: str, colours: int, data: bytes | None = None, count: str = "full") -> None:
-    """A film as a GIF. count="diff": colours chosen for what moves, which leaves no stains on the clothes."""
+def gif(source: list[str], target: Path, change: str, data: bytes | None = None) -> None:
+    """A film as a GIF. The colours are chosen for what moves: no stains on skin and clothes."""
     from synthlete.render.review import ffmpeg
-    look = f"{change},split[a][b];[a]palettegen=stats_mode={count}:max_colors={colours}[p];[b][p]paletteuse=dither=none"
+    look = f"{change},split[a][b];[a]palettegen=stats_mode=diff:max_colors=255[p];[b][p]paletteuse=dither=none"
     subprocess.run([ffmpeg(), "-v", "error", "-y", *source, "-vf", look, str(target)], input=data, check=True)
     print(target, f"{target.stat().st_size / 1e6:.1f} MB")
 
 
 def review_gif(folder: Path, target: Path, width: int = 800, fps: int = 14) -> None:
     """The review video of a clip, as a picture that moves."""
-    gif(["-i", str(folder / "review.mp4")], target, f"fps={fps},scale={width}:-1:flags=lanczos", 160)
+    gif(["-i", str(folder / "review.mp4")], target, f"fps={fps},scale={width}:-1:flags=lanczos")
 
 
 def make_sheet(name: str, command, work: Path, width: int = 1800) -> None:

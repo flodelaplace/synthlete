@@ -123,3 +123,11 @@ def test_elbow_can_stay_low(body):
     upper, fore = j["l_lowarm"] - j["l_uparm"], j["l_wrist"] - j["l_lowarm"]
     angle = np.degrees(np.arccos((upper * fore).sum(1) / np.linalg.norm(upper, axis=1) / np.linalg.norm(fore, axis=1)))
     assert 8 < angle.mean() < 25
+
+
+@pytest.mark.parametrize("elbow", [45, 90])
+def test_hands_swing_in_front_as_well_as_behind(body, elbow):
+    c = running.run(body, clip(2, fps=30, elbow_flexion=elbow, arm_swing=1., duration=.9), seed=2)
+    j = {n: c["joints"][:, i] for i, n in enumerate(c["joint_names"])}
+    hand = (j["l_wrist"] - j["l_uparm"])[:, 2]
+    assert hand.max() > .18 and -.32 < hand.min() < -.05

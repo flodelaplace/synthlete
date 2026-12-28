@@ -327,6 +327,11 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     eye = J("l_eye", "l_eye_null")
     size = {c: (float((k0[arm[c][1]] - k0[arm[c][0]]).norm()), float((k0[arm[c][2]] - k0[arm[c][1]]).norm())) for c in SIDES}
     swing = np.radians(np.interp(speed, [2, 3.3, 6], [27, 35, 44])) * mo["arm_swing"]
+    # The hands go from the hip to the front of the chest, whatever the elbow. A straighter arm is longer: it is carried
+    # further forwards, and swings through a smaller angle.
+    half = np.radians(max(mo["elbow_flexion"] - 5, 0) / 2)
+    carried = np.arcsin(np.interp(mo["elbow_flexion"], [20, 90], [.36, .53]) / (2 * np.cos(half))) - half
+    swing *= min(np.sqrt(np.cos(np.radians(42)) / np.cos(half)), 1.)
     chest_turn = mo["trunk_rotation"] * np.radians(np.interp(speed, [2, 6], [5, 9])) * np.sin(q + .25 + np.pi)       # against the pelvis
     forward = np.radians(mo["trunk_lean"]) + np.radians(.8) * vary * _smooth_noise(rng, n, fps, 2.)[:, 0] + np.radians(1.2) * np.cos(2 * q + .8)
     yaw = _ry(T(chest_turn))
@@ -334,7 +339,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     wander = {c: _smooth_noise(rng, n, fps, 1.5)[:, 0] for c in SIDES}
     for c in SIDES:
         beat = np.cos(q + (np.pi / 2 if c == "l" else -np.pi / 2) + .10)                   # each arm with the opposite leg
-        a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat - np.radians(23))              # arm angle, forwards positive: the elbow goes back more than forwards
+        a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat + carried)              # arm angle, forwards positive
         flexion = T(np.radians(mo["elbow_flexion"] - 5 + 9 * beat).clip(np.radians(4)))
         o, out = side[c], float(np.tan(np.radians(mo["elbows_out"])))
         # a forearm that crosses the body bends the elbow too: this part is taken off, so that the elbow has the angle asked

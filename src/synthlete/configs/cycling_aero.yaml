@@ -12,3 +12,5 @@ motion:
   cadence: {uniform: [75, 105]}
   gaze: {uniform: [-30, -5]}
   pelvis_rock: {uniform: [0.5, 2.5]}
+look:
+  fit: tight

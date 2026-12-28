@@ -27,7 +27,7 @@ motion:
   arm_swing: {uniform: [0.7, 1.3]}
   arms_across: {uniform: [0.2, 1.8]}         # high: the hands cross the middle of the body
   elbows_out: {uniform: [3, 24]}
-  elbow_flexion: {uniform: [40, 90]}
+  elbow_flexion: {uniform: [55, 92]}
   asymmetry: {uniform: [0, 1.5]}             # difference between left and right
   cycle_variability: {uniform: [0.5, 1.5]}   # difference from one step to the next
   duration: 8
