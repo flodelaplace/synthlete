@@ -19,7 +19,7 @@ WEIGHTS = {**{f"{s}{n}": w for s in "RL" for n, w in (("ASI", 60), ("PSI", 60), 
                                                       ("MMAL", 20), ("CAL", 20), ("TOE", 20), ("MT5", 20), ("ACR", 3), ("SJC", 1), ("EJC", 1))}, "C7": 3}
 # the bike and the run bend more than the ranges of the published model
 _RANGES = {"hip_flexion": (-40, 150), "knee_angle": (0, 150), "ankle_angle": (-50, 60), "elbow_flex": (0, 155), "lumbar_extension": (-100, 60),
-           "arm_flex": (-90, 180), "arm_add": (-120, 90), "arm_rot": (-150, 120), "pro_sup": (-20, 160), "hip_adduction": (-50, 40), "hip_rotation": (-50, 50)}
+           "arm_flex": (-90, 215), "arm_add": (-120, 90), "arm_rot": (-150, 120), "pro_sup": (-20, 160), "hip_adduction": (-50, 40), "hip_rotation": (-50, 50)}
 
 
 def to_opensim(points: np.ndarray) -> np.ndarray:
@@ -148,7 +148,7 @@ class Skeleton:
         values, errors, self.transforms = np.zeros((n, coords.getSize())), np.zeros((n, len(self.names))), []
         for i in range(n):
             state.setTime(i * .01)
-            solver.assemble(state) if i == 0 else solver.track(state)
+            self._first(solver, state, {k: v[0] for k, v in table.items()}) if i == 0 else solver.track(state)
             self.model.realizePosition(state)
             values[i] = [coords.get(j).getValue(state) for j in range(coords.getSize())]
             p = self._positions(self.model, state)
@@ -156,6 +156,29 @@ class Skeleton:
             self.transforms.append(self._bodies(state))
         self.state = state
         return values, errors
+
+    def _first(self, solver, state, wanted):
+        """The first picture. Started with the arms down, the solver never finds arms that are overhead: try several starts."""
+        coords, best, arms = self.model.getCoordinateSet(), None, [k for k in self.names if k[1:3] in ("SJ", "EJ", "FA")]
+        start = [coords.get(j).getValue(state) for j in range(coords.getSize())]
+        for pose in (None, (90, 0, 0, 30), (160, -10, 0, 20), (160, -10, -60, 20), (160, -10, 60, 20)):
+            for j, value in enumerate(start):
+                if not coords.get(j).getLocked(state):
+                    coords.get(j).setValue(state, value, False)
+            for s in "rl" if pose else "":
+                for name, value in zip(("arm_flex", "arm_add", "arm_rot", "elbow_flex"), pose):
+                    coords.get(f"{name}_{s}").setValue(state, float(np.radians(value)), False)
+            solver.assemble(state)
+            at = self._positions(self.model, state)
+            error = float(np.mean([np.linalg.norm(at[k] - wanted[k]) for k in arms]))
+            if best is None or error < best[0] - .003:         # the usual start wins unless another is clearly closer
+                best = error, [coords.get(j).getValue(state) for j in range(coords.getSize())]
+            if best[0] < .015:
+                break
+        for j, value in enumerate(best[1]):
+            if not coords.get(j).getLocked(state):
+                coords.get(j).setValue(state, value, False)
+        solver.assemble(state)
 
     def _bodies(self, state):
         out = []
@@ -221,20 +244,41 @@ class Skeleton:
             marker.set_location(here)
         self.model.finalizeConnections()
 
+    def _shoulders(self, marks: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+        """How far each shoulder leaves its place on the trunk, and the landmarks without that.
+
+        A shoulder rises by up to 10 cm when the arm goes overhead. The model has no shoulder blade: it would pull on the
+        trunk and bend the arm to follow. Without the shift, the arm angles say how the arm is turned on the trunk.
+        """
+        trunk = ("C7", "RACR", "LACR")
+        if any(k not in marks for k in trunk):
+            return marks, {}
+        rest, now = np.stack([self.standing[k] for k in trunk]), np.stack([marks[k] for k in trunk], 1)
+        u, _, vt = np.linalg.svd(np.einsum("ki,fkj->fij", rest - rest.mean(0), now - now.mean(1, keepdims=True)))
+        flip = np.repeat(np.eye(3)[None], len(now), 0)
+        flip[:, 2, 2] = np.sign(np.linalg.det(np.swapaxes(u @ vt, 1, 2)))
+        turn = np.swapaxes(vt, 1, 2) @ flip @ np.swapaxes(u, 1, 2)
+        shifts = {s: marks[f"{s}SJC"] - (np.einsum("fij,j->fi", turn, self.standing[f"{s}SJC"] - rest.mean(0)) + now.mean(1)) for s in "RL"}
+        arm = lambda k: k[1:] in ("SJC", "EJC", "LEL", "MEL", "FAradius", "FAulna")
+        return {k: v - shifts[k[0]] if arm(k) else v for k, v in marks.items()}, shifts
+
     def angles(self, marks: dict[str, np.ndarray], fps: float) -> dict:
-        marks = {k: to_opensim(np.asarray(v)) for k, v in marks.items() if k in self.names}
+        marks, shifts = self._shoulders({k: to_opensim(np.asarray(v)) for k, v in marks.items() if k in self.names})
         values, errors = self._solve(marks)
+        first = self.transforms
         if errors[0].max() > .05:                  # arms far from the standing pose can lock at the first picture: go there step by step
             steps, there = np.linspace(0, 1, 16)[:-1, None], np.mean([marks[k][0] - self.standing[k] for k in ("RHJC", "LHJC")], 0)
             way = {k: np.concatenate([(1 - steps) * (self.standing[k] + there) + steps * v[0], v]) for k, v in marks.items()}
             again, better = self._solve(way)
-            values, errors, self.transforms = again[len(steps):], better[len(steps):], self.transforms[len(steps):]
+            if better[len(steps):].mean() < errors.mean():
+                values, errors, first = again[len(steps):], better[len(steps):], self.transforms[len(steps):]
+        self.transforms = first
         coords = self.model.getCoordinateSet()
         names = [coords.get(j).getName() for j in range(coords.getSize())]
         turning = [coords.get(j).getMotionType() == 1 for j in range(coords.getSize())]
         data = {n: np.degrees(values[:, j]) if turning[j] else values[:, j] for j, n in enumerate(names)}
         bodies = self.model.getBodySet()
-        return {"angles": data, "time": np.arange(len(values)) / fps, "landmark_error_mm": 1000 * errors,
+        return {"angles": data, "time": np.arange(len(values)) / fps, "landmark_error_mm": 1000 * errors, "shoulder_shift": shifts,
                 "bodies": [bodies.get(j).getName() for j in range(bodies.getSize())], "transforms": np.array(self.transforms)}
 
 

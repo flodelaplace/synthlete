@@ -260,7 +260,7 @@ class Athlete:
         chest = node("ShaderNodeMath", operation="MULTIPLY")
         link(band.outputs[0], chest.inputs[0])
         link(ramp(field("trunk"), .48, .52), chest.inputs[1])
-        colour = mix(inside("jersey"), colour, mix(chest.outputs[0], o["jersey"], o["band"]))
+        colour = mix(inside("jersey"), colour, mix(chest.outputs[0], o["jersey"], o["jersey" if self.baggy else "band"]))
         link(colour, out.inputs["Base Color"])
         cloth = node("ShaderNodeMath", operation="MAXIMUM")
         link(inside("jersey"), cloth.inputs[0])

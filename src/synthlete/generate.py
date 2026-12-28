@@ -27,7 +27,7 @@ def asset_folder() -> Path:
     return Path(os.environ.get("SYNTHLETE_ASSETS", Path.home() / ".cache" / "synthlete"))
 
 
-def camera_path(settings: dict, frames: int, width: int, height: int, seed: int, speed: float = 0., place: np.ndarray | None = None, deck: float = 0.) -> dict:
+def camera_path(settings: dict, frames: int, width: int, height: int, seed: int, speed: float = 0., place: np.ndarray | None = None, deck: float = 0., aim: float = .93) -> dict:
     """Pinhole camera, OpenCV convention: x to the right of the picture, y down, z ahead.  p = K (R (X - position)).
 
     Positions are given in axes that travel with the athlete. Types: tripod, handheld, and on the road car (a vehicle
@@ -60,7 +60,7 @@ def camera_path(settings: dict, frames: int, width: int, height: int, seed: int,
         az, d, lift = az + np.radians(rng.choice([-1, 1]) * 5.) * (t - t[-1] / 2), d + 1.4, lift + 1.9 + slow(.15, 6.)
     elif kind == "roadside":
         d, along = np.maximum(d, 3.6), -speed * (t - t[-1] / 2)
-    target = np.stack([shake(.03, .45), .93 + shake(.025, .6), .08 + shake(.03, .4)], 1)
+    target = np.stack([shake(.03, .45), aim + shake(.025, .6), .08 + shake(.03, .4)], 1)
     target[:, 1] += deck
     if place is not None and kind != "tripod":
         target[:, 2] += place[:frames]
@@ -74,6 +74,14 @@ def camera_path(settings: dict, frames: int, width: int, height: int, seed: int,
     roll = shake(np.radians(.5), .5)[:, None]
     right, down = right * np.cos(roll) + down * np.sin(roll), down * np.cos(roll) - right * np.sin(roll)
     return {"camera_matrix": [[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]], "camera_path": {"position": position.tolist(), "rotation": np.stack([right, down, ahead], 1).tolist()}}
+
+
+def frame(camera: dict, top: float, width: int, height: int) -> tuple[dict, float]:
+    """The camera and the height to aim at. When the hands go high, it aims higher and steps back until everything fits."""
+    if top <= 2.:
+        return camera, .93
+    half = height / width * np.tan(np.radians(camera["field_of_view"] / 2))
+    return {**camera, "distance": round(float(max(camera["distance"], (top / 2 + .12) / half + .35)), 2)}, top / 2
 
 
 def project(points: np.ndarray, camera: dict) -> np.ndarray:
@@ -103,8 +111,11 @@ def _ground_truth(clip: dict, folder: Path, assets: Path) -> dict:
     # the renderer turns rotations with its own axes: hand it bones already expressed in Synthlete axes
     moved[..., :3] = np.einsum("fbij,kj->fbik", moved[..., :3], back)
     meshes = bone_meshes(skeleton, assets / "opensim" / "Geometry")
-    # picture only: the model has no neck joint, so the skull is drawn on the head of the avatar
+    # picture only: the model has no shoulder blade and no neck joint. Arms and skull are drawn where the avatar has them
     names = list(result["bodies"])
+    for side, shift in result["shoulder_shift"].items():
+        for bone in ("humerus", "ulna", "radius", "hand"):
+            moved[:, names.index(f"{bone}_{side.lower()}"), :, 3] += shift @ back.T
     trunk = skeleton.angles({k: v[None] for k, v in truth["standing"].items()}, 1.)["transforms"][0, names.index("torso")].astype(float)
     trunk_r, trunk_p = back @ trunk[:, :3] @ back.T, back @ trunk[:, 3]
     axes = np.stack([truth["landmarks"][f"HEAD{i}"] for i in range(3)], -1)
@@ -182,22 +193,29 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
     from .truth.landmarks import CENTRES
     centres, fps = np.stack([clip["truth"]["landmarks"][n] for n in CENTRES], 1), clip["fps"]
     count = int(round(asked * fps))
+    top = float(clip["vertices"][..., 1].max()) if sport == "squat" else 0.
+    outline = clip["vertices"][:, ::40]                        # enough points to know if the whole body is in the picture
+    whole = lambda p, c: ((p := project(p, c)) > 0).all((1, 2)) & (p < [width, height]).all((1, 2))
     if several:
-        views, seen = [], []
+        views, seen, inside = [], [], []
         for c in several:
-            still = camera_path(c, 1, width, height, seed, deck=DECK if treadmill else 0.)
+            c, aim = frame(c, top, width, height)
+            still = camera_path(c, 1, width, height, seed, deck=DECK if treadmill else 0., aim=aim)
             view = {"name": c["name"], "delay": c["delay"], "camera_matrix": still["camera_matrix"], **{k: still["camera_path"][k][0] for k in ("position", "rotation")}}
             at = rig.between(centres, np.arange(count) + c["delay"] * fps)
-            seen.append(project(at, {"camera_matrix": still["camera_matrix"], "camera_path": {k: np.repeat([view[k]], count, 0) for k in ("position", "rotation")}}))
+            fixed = {"camera_matrix": still["camera_matrix"], "camera_path": {k: np.repeat([view[k]], count, 0) for k in ("position", "rotation")}}
+            seen.append(project(at, fixed))
+            inside.append(whole(rig.between(outline, np.arange(count) + c["delay"] * fps), fixed))
             views.append(view)
         camera = {"cameras": views, "reference": next(v["name"] for v in views if v["delay"] == 0)}
         rig.write(folder / "calibration", views, width, height, fps)
-        points = {"cameras": [v["name"] for v in views], "points_2d": np.stack(seen)}
+        points = {"cameras": [v["name"] for v in views], "points_2d": np.stack(seen), "in_picture": np.stack(inside)}
     else:
-        camera = camera_path(settings.get("camera", {}), len(clip["vertices"]), width, height, seed, speed if outside else 0., place, DECK if treadmill else 0.)
-        points = {"points_2d": project(centres, camera)}
-    seen = points["points_2d"]                                 # whole athlete in the picture, for each camera and each picture
-    points["in_picture"] = ((seen > 0) & (seen < [width, height])).all((-1, -2))
+        placed, aim = frame({**CAMERA, **settings.get("camera", {})}, top, width, height)
+        if placed["distance"] != {**CAMERA, **settings.get("camera", {})}["distance"]:
+            settings = {**settings, "camera": {**settings.get("camera", {}), "distance": placed["distance"]}}
+        camera = camera_path(placed, len(clip["vertices"]), width, height, seed, speed if outside else 0., place, DECK if treadmill else 0., aim)
+        points = {"points_2d": project(centres, camera), "in_picture": whole(outline, camera)}
     np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, **({"crank_angle": clip["crank_angle"]} if sport == "cycling" else {"on_the_ground": clip["stance"].astype(bool)}), **points)
     glasses = look.get("glasses", False)
     if glasses not in (True, False, "outdoors"):
@@ -219,7 +237,8 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
              faces=clip["faces"], joint_names=clip["joint_names"], pedal_pitch=pitch.astype(np.float32))
     info = {"sport": sport, "seed": seed, "fps": clip["fps"], "settings": clip["settings"], "look": look | {"bike_colour": settings.get("bike", {}).get("colour", "black")},
             "checks": clip["checks"], "bottom_bracket": getattr(module, "BB_HEIGHT", None), "speed": speed, **more, "pictures": count, "assets": str(assets), "render": {"width": width, "height": height, "samples": samples},
-            "landmark_error_mm": {"mean": round(float(result["landmark_error_mm"].mean()), 1), "largest": round(float(result["landmark_error_mm"].max()), 1)}, **camera}
+            "landmark_error_mm": {"mean": round(float(result["landmark_error_mm"].mean()), 1), "largest": round(float(result["landmark_error_mm"].max()), 1)},
+            "shoulder_shift_mm": round(1000 * max((float(np.linalg.norm(v, axis=1).max()) for v in result["shoulder_shift"].values()), default=0.)), **camera}
     (folder / "clip.json").write_text(json.dumps(info))
     if several:
         settings["motion"]["duration"] = asked

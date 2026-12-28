@@ -37,6 +37,6 @@ Random draws and grids can be mixed. This makes 5 athletes × 3 viewpoints × 2 
 synthlete generate cycling -n 5 --sweep camera.azimuth=30,60,90 --sweep look.fit=tight,loose
 ```
 
-The same in a settings file is `azimuth: {each: [30, 60, 90]}`, and in the page the button **All of**. Each athlete keeps
+The same in a settings file is `azimuth: {each: [30, 60, 90]}`, and in the page the button **Several…** next to a setting. Each athlete keeps
 the same body, movement and place through all the variants, so a difference comes from the setting alone. `index.csv` lists
 every clip with its settings. Stop when you like: the same command goes on where it stopped.

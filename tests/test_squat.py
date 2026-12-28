@@ -86,3 +86,14 @@ def test_same_seed_same_squat_and_events(body):
 def test_wrong_kind(body):
     with pytest.raises(ValueError):
         squat.squat(body, clip("squat", 0, kind="sumo"), seed=0)
+
+
+def test_raised_arms_are_followed_by_opensim(body):
+    """The solver used to stay locked with the arms down, and the shoulder that rises used to pull on the arm and the trunk."""
+    from synthlete.assets import MODEL
+    from synthlete.truth.inverse_kinematics import Skeleton
+    truth = squat.squat(body, clip("squat_overhead", 0, arm_drop=0), seed=0)["truth"]
+    found = Skeleton(asset_folder() / "opensim" / MODEL, truth["standing"], truth["axes"]).angles(truth["landmarks"], 15.)
+    assert found["landmark_error_mm"].mean() < 10 and found["landmark_error_mm"].max() < 40
+    for side in "lr":
+        assert (found["angles"][f"arm_flex_{side}"] > 140).all() and (found["angles"][f"elbow_flex_{side}"] < 40).all()

@@ -100,3 +100,26 @@ def test_wrong_settings(body):
     for wrong in ({"foot_strike": "toes"}, {"speed": 20}):
         with pytest.raises(ValueError):
             running.run(body, clip(0, **wrong))
+
+
+@pytest.mark.parametrize("index", [0, 5])
+def test_legs_pass_without_going_through_each_other(body, index):
+    """Shins and feet of both legs, even when the feet land on one line."""
+    c = running.run(body, clip(index, fps=30, step_width=.02, duration=.9), seed=index)
+    j, rest = {n: c["rest_joints"][i] for i, n in enumerate(c["joint_names"])}, c["rest"]
+    low = rest[:, 1] < j["l_lowleg"][1] - .08
+    left, right = np.flatnonzero(low & (rest[:, 0] > 0))[::3], np.flatnonzero(low & (rest[:, 0] < 0))[::3]
+    for v in c["vertices"]:
+        a, b, z = v[left], v[right], np.linspace(.04, .45, 12)
+        for h in z:                                            # at each height, no point of a leg lies inside the other one
+            p, q = a[abs(a[:, 1] - h) < .02][:, [0, 2]], b[abs(b[:, 1] - h) < .02][:, [0, 2]]
+            if len(p) > 5 and len(q) > 5 and abs(p[:, 1].mean() - q[:, 1].mean()) < .05:
+                assert p[:, 0].mean() - q[:, 0].mean() > .07
+
+
+def test_elbow_can_stay_low(body):
+    c = running.run(body, clip(1, fps=30, elbow_flexion=20, duration=.9), seed=1)
+    j = {n: c["joints"][:, i] for i, n in enumerate(c["joint_names"])}
+    upper, fore = j["l_lowarm"] - j["l_uparm"], j["l_wrist"] - j["l_lowarm"]
+    angle = np.degrees(np.arccos((upper * fore).sum(1) / np.linalg.norm(upper, axis=1) / np.linalg.norm(fore, axis=1)))
+    assert 8 < angle.mean() < 25

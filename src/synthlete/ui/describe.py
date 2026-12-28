@@ -62,7 +62,7 @@ RUNNING = {
     ("motion", "arm_swing"): ("Arm swing", "", .2, 1.8, .05, "1 = usual for this speed"),
     ("motion", "arms_across"): ("Arms across", "", 0, 2, .1, "0 = hands straight ahead, 2 = they cross the middle of the body"),
     ("motion", "elbows_out"): ("Elbows out", "°", 0, 35, 1, "Arm away from the trunk"),
-    ("motion", "elbow_flexion"): ("Elbow flexion", "°", 45, 130, 1, ""),
+    ("motion", "elbow_flexion"): ("Elbow flexion", "°", 10, 130, 1, "Mean over a stride. Usual values: 45 to 100"),
     ("motion", "gaze"): ("Gaze", "°", -40, 10, 2, "0 = straight ahead, negative = down"),
     ("motion", "asymmetry"): ("Left / right difference", "", 0, 3, .1, "1 = natural"),
     ("motion", "cycle_variability"): ("Step to step variation", "", 0, 3, .1, "1 = natural"),

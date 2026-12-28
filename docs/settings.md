@@ -133,7 +133,7 @@ A setting that you do not give takes its usual value. A setting that is out of r
 | `motion.arm_swing` | 0.2 to 1.8  | Arm swing. 1 = usual for this speed |
 | `motion.arms_across` | 0 to 2  | Arms across. 0 = hands straight ahead, 2 = they cross the middle of the body |
 | `motion.elbows_out` | 0 to 35 ° | Elbows out. Arm away from the trunk |
-| `motion.elbow_flexion` | 45 to 130 ° | Elbow flexion |
+| `motion.elbow_flexion` | 10 to 130 ° | Elbow flexion. Mean over a stride. Usual values: 45 to 100 |
 | `motion.gaze` | -40 to 10 ° | Gaze. 0 = straight ahead, negative = down |
 | `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
 | `motion.cycle_variability` | 0 to 3  | Step to step variation. 1 = natural |

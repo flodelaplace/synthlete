@@ -80,7 +80,8 @@ synthlete generate cycling                                    # a real clip: 8 s
 
 Open the folder in `clips/` and play `review.mp4`: the video, the skeleton and the curves together.
 
-Or choose with the page, which runs on your computer only:
+Or choose with the page, which runs on your computer only. It shows one athlete, one value per setting. The button
+**Several…** next to a setting makes one clip per value, and *How many athletes* draws more people:
 
 ```bash
 synthlete ui
@@ -136,6 +137,9 @@ Run your software on `video.mp4`, save its angles as a `.mot` or a `.csv` file w
 ```bash
 synthlete score clips/cycling_0_0000/angles.mot my_estimate.mot
 ```
+
+For many clips, give two folders: `synthlete score clips my_estimates`, with one file per clip, named like the clip
+(`cycling_0_0000.mot`). Clips without an estimate are listed, never skipped in silence.
 
 It reports the error (RMSE), the constant offset and the range of motion error of each angle, in degrees. It never shifts
 a curve to improve a result.

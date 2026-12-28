@@ -23,7 +23,8 @@ How it works:
   with laboratory motion capture on real people.
 - The knee of the avatar is a plain hinge, so the truth holds no knee valgus or tibial rotation.
 - The model has one joint in the back and none in the neck or the shoulder blades. Legs and pelvis are followed to a few
-  millimetres, the arms less closely: use shoulder angles with care. In the review video, the skull is placed on the
-  head of the avatar for the picture only.
+  millimetres. When an arm goes up, the shoulder of the avatar rises by up to 10 cm, which the model cannot do: we remove
+  this shift (`shoulder_shift_mm` in `clip.json`), so shoulder angles say how the arm is turned on the trunk. Use them with
+  care. In the review video, skull and arms are placed on those of the avatar for the picture only.
 - Loose clothes do not catch the wind yet. There is no motion blur and no lens distortion yet.
 - The hands are on the hoods or on the extensions. Riding in the drops or on the tops is not there yet.

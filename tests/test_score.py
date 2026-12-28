@@ -57,3 +57,19 @@ def test_cli(tmp_path, capsys):
     a = write(tmp_path / "a.mot", T, knee=KNEE)
     assert main(["score", str(a), str(a)]) == 0 and main(["doctor"]) == 0 and main(["sample", "running", "-n", "2"]) == 0
     assert "knee" in capsys.readouterr().out
+
+
+def test_a_folder_of_clips_counts_what_is_missing(tmp_path, capsys):
+    for name in ("one", "two", "three"):
+        (tmp_path / "truth" / name).mkdir(parents=True)
+        write(tmp_path / "truth" / name / "angles.mot", T, knee_angle_l=KNEE, knee_angle_r=KNEE)
+    (tmp_path / "mine" / "two").mkdir(parents=True)
+    write(tmp_path / "mine" / "one.csv", T, knee_angle_l=KNEE + 2, knee_angle_r=KNEE + 4)
+    half = T < 2
+    write(tmp_path / "mine" / "two" / "angles.mot", T[half], knee_angle_l=KNEE[half], knee_angle_r=KNEE[half])
+    r = score.compare_folder(tmp_path / "truth", tmp_path / "mine")
+    assert r["clips"] == 2 and r["missing"] == ["three"] and r["partial"] == ["two"]
+    assert r["angles"]["knee_angle"]["rmse"] == pytest.approx(1.5, abs=1e-3) and r["angles"]["knee_angle"]["worst"] == pytest.approx(4)
+    assert main(["score", str(tmp_path / "truth"), str(tmp_path / "mine")]) == 0
+    assert "1 WITHOUT an estimate: three" in capsys.readouterr().out
+    assert main(["score", str(tmp_path / "truth"), str(tmp_path)]) == 1

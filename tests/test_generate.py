@@ -80,4 +80,25 @@ def test_server(tmp_path):
     assert ask("/api/generate", data=json.dumps({"config": crowd, "seed": 1, "count": 1, "quality": "preview"}).encode())[0] == 400
     body = json.dumps({"config": params.load("cycling"), "seed": 1, "count": 1, "quality": "best"}).encode()
     assert ask("/api/generate", data=body, kind="text/plain")[0] == 403 and ask("/api/generate", data=body)[0] == 400
+    drawn = json.loads(ask("/api/draw", data=json.dumps({"config": params.load("cycling"), "seed": 4}).encode())[1])
+    assert drawn == json.loads(json.dumps(params.sample(params.load("cycling"), 4, 0)))
     web.shutdown()
+
+
+def test_saved_settings_make_the_same_athlete_again(tmp_path):
+    config = params.set_value(params.load("running"), "camera.azimuth", {"each": [50, 80]})
+    (tmp_path / "one.yaml").write_text(server.saved(config, 7, 1))
+    again = params.load(str(tmp_path / "one.yaml"))
+    assert "--seed 7" in server.saved(config, 7, 1) and params.grid(again) == {"camera.azimuth": [50, 80]}
+    assert [s for _, _, s, _ in params.batch(again, 1, 7)] == [s for _, _, s, _ in params.batch(config, 1, 7)]
+    assert "uniform" in server.saved(config, 7, 3)
+
+
+def test_the_camera_steps_back_for_raised_arms():
+    c = {**generate.CAMERA, "field_of_view": 58., "distance": 3.4}
+    assert generate.frame(c, 1.9, 1280, 720) == (c, .93)
+    back, aim = generate.frame(c, 2.45, 1280, 720)
+    path = generate.camera_path(back, 1, 1280, 720, 0, aim=aim)
+    high = generate.project(np.array([[[0., 2.45, 0.], [0., 0., 0.]]]), path)[0]
+    assert type(back["distance"]) is float and back["distance"] > 3.4       # numpy numbers cannot be written in settings.yaml
+    assert ((high > 0) & (high < [1280, 720])).all()

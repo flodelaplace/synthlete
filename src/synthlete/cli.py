@@ -89,9 +89,9 @@ def main(argv=None) -> int:
     p.add_argument("config", nargs="?", default="cycling", help="settings to start from")
     p.add_argument("--port", type=int, default=8600)
     p.add_argument("-o", "--output", default="clips")
-    p = sub.add_parser("score", help="compare estimated angles with the truth")
-    p.add_argument("truth")
-    p.add_argument("estimate")
+    p = sub.add_parser("score", help="compare estimated angles with the truth: two files, or two folders")
+    p.add_argument("truth", help="angles.mot, or a folder of clips")
+    p.add_argument("estimate", help="a .mot or .csv file, or a folder of files named like the clips")
     p.add_argument("--json", action="store_true")
     a = parser.parse_args(argv)
     try:
@@ -115,6 +115,17 @@ def main(argv=None) -> int:
             server.run(a.port, a.output, config=a.config)
         elif a.command == "generate":
             return _clips(a)
+        elif Path(a.truth).is_dir():
+            result = score.compare_folder(a.truth, a.estimate)
+            if a.json:
+                print(json.dumps(result, indent=1))
+                return 0
+            print(f"{result['clips']} clips compared" + (f", {len(result['missing'])} WITHOUT an estimate: {', '.join(result['missing'])}" if result["missing"] else ""))
+            if result["partial"]:
+                print(f"{len(result['partial'])} compared on less than 90% of their time: {', '.join(result['partial'])}")
+            print(f"{'mean of all curves (degrees)':<30}{'RMSE':>8}{'worst':>8}{'offset':>8}{'curves':>8}")
+            for name, r in result["angles"].items():
+                print(f"{name:<30}{r['rmse']:>8.1f}{r['worst']:>8.1f}{r['offset']:>+8.1f}{r['curves']:>8}")
         else:
             result = score.compare(a.truth, a.estimate)
             if a.json:

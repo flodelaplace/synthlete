@@ -133,6 +133,18 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
         h, k, a = (k0[i] for i in leg_j[c])
         legs[c] = _Leg(float((k - h).norm()), float((a - k).norm()), float(foot[c][0, 1]), -float(foot[c][0, 2]), heel, mo["foot_strike"])
 
+    # ---- how wide the legs of this body are, inwards from their axis: they pass each other without touching
+    skin, bone = v0[v0[:, 0] > 0].cpu().numpy(), k0[leg_j["l"]].cpu().numpy()
+    axis = lambda y: np.interp(y, bone[::-1, 1], bone[::-1, 0])
+
+    def inner(low, high):
+        part = skin[(skin[:, 1] > low) & (skin[:, 1] < high) & (abs(skin[:, 0] - axis(skin[:, 1])) < .12)]
+        return float((axis(part[:, 1]) - part[:, 0]).max())
+    knee_y, ankle_y = bone[1, 1], bone[2, 1]
+    apart_knees = 2 * inner(knee_y - .05, knee_y + .08) + .020
+    apart_feet = inner(ankle_y + .08, knee_y - .05) + inner(sole, ankle_y) + .022
+    apart_feet += .26 * np.sin(np.radians(max(mo["toe_out"], 0)))                          # toes outwards bring the ankles closer
+
     # ---- when each foot lands and leaves
     speed, n = float(mo["speed"]), int(round(mo["duration"] * fps))
     t = np.arange(n) / fps
@@ -265,9 +277,10 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
             soft_edge = .010 * np.sin(np.pi * u) + 1e-4
             clear = .022 * np.sin(np.pi * u) ** .7
             target[c][fly, 1] += soft_edge * np.logaddexp(0, (clear - under) / soft_edge)
-        # sideways: on its line during stance, a little outside it when it passes the other leg
-        passing = np.interp(t, np.concatenate([[land[k], land[k] + stay[k], land[k] + stay[k] + .5 * (2 * step - stay[k])] for k in mine]), np.tile([0, 0, 1.], len(mine)))
-        target[c][:, 0] = width[c] + side[c] * .022 * _ease(passing) + .006 * vary * _smooth_noise(rng, n, fps, .5)[:, 0] * passing + (1 - passing) * 0
+        # sideways: on its line during stance, then around the leg on the ground
+        around = max(.022, apart_feet - mo["step_width"])
+        passing = np.interp(t, np.concatenate([[land[k], land[k] + stay[k], *(land[k] + stay[k] + w * (2 * step - stay[k]) for w in (.30, .78))] for k in mine]), np.tile([0, 0, 1., 1.], len(mine)))
+        target[c][:, 0] = width[c] + side[c] * around * _ease(passing) + .006 * vary * _smooth_noise(rng, n, fps, .5)[:, 0] * passing + (1 - passing) * 0
     low = {c: target[c][:, 1] - SHOE * np.cos(pitch[c]) + np.minimum(0, -TOES * np.sin(np.clip(pitch[c] - toes[c], 0, None))) for c in SIDES}
 
     # ---- the whole body: root and legs
@@ -278,18 +291,22 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     middle_t = T(centre)
     pelvis_to = lambda k, rows: k + (middle_t[rows] - k[:, hips].mean(1))[:, None]
     planted = {}
+    # the knee in the air goes outwards when it would touch the other one: first where the knees are if nothing is done
+    line = {c: .5 * (H[:, i, 0] + target[c][:, 0]) - side[c] * mo["knee_in"] * stance[c] for i, c in enumerate("lr")}
+    short = np.clip(apart_knees - (line["l"] - line["r"]), 0, .08)
     for c in SIDES:
         a = T(pitch[c])
         R = _rx(a) @ _ry(torch.full_like(a, side[c] * float(np.radians(mo["toe_out"] + 1.2 * habit[5]))))
         planted[c] = T(target[c])[:, None] + torch.einsum("bij,kj->bki", R, foot[c])
-        inwards = T(-side[c] * mo["knee_in"] * np.convolve(stance[c], np.ones(5) / 5, "same") + .004 * vary * _smooth_noise(rng, n, fps, .6)[:, 0])
+        smooth = lambda x: np.convolve(np.pad(x, 4, "edge"), np.hanning(11)[1:-1] / np.hanning(11).sum(), "valid")
+        inwards = T(-side[c] * mo["knee_in"] * np.convolve(stance[c], np.ones(5) / 5, "same") + side[c] * smooth(short * (1 - stance[c])) + .004 * vary * _smooth_noise(rng, n, fps, .6)[:, 0])
 
         def f(q, rows, c=c, inwards=inwards):
             p = P[rows].clone()
             p[:, leg_i[c]] = q
             k = pelvis_to(fk(p), rows)
             hip, knee, ank = (k[:, i] for i in leg_j[c])
-            return torch.cat([((k[:, foot_joints[c]] - planted[c][rows]) * 45).flatten(1), (knee[:, 0] - .5 * (hip[:, 0] + ank[:, 0]) - inwards[rows])[:, None] * 6, (q - rest) * weight], 1)
+            return torch.cat([((k[:, foot_joints[c]] - planted[c][rows]) * 45).flatten(1), (knee[:, 0] - .5 * (hip[:, 0] + ank[:, 0]) - inwards[rows])[:, None] * 12, (q - rest) * weight], 1)
         P[:, leg_i[c]] = solve(f, rest[None].repeat(n, 1), body.low[leg_i[c]], body.high[leg_i[c]], 45)
     ball = body.index("l_ball_bend", "r_ball_bend")
     trial = shape[None].repeat(2, 1)
@@ -318,10 +335,15 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     for c in SIDES:
         beat = np.cos(q + (np.pi / 2 if c == "l" else -np.pi / 2) + .10)                   # each arm with the opposite leg
         a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat - np.radians(23))              # arm angle, forwards positive: the elbow goes back more than forwards
-        bend = T(np.radians(mo["elbow_flexion"]) + np.radians(9) * beat)
-        o = side[c]
-        along = torch.stack([torch.full_like(a, o * float(np.tan(np.radians(mo["elbows_out"])))), -torch.cos(a), torch.sin(a)], 1)
-        fore = torch.stack([-o * mo["arms_across"] * (.22 + .16 * torch.sin(a + .2)), -torch.cos(a + bend), torch.sin(a + bend)], 1)
+        flexion = T(np.radians(mo["elbow_flexion"] - 5 + 9 * beat).clip(np.radians(4)))
+        o, out = side[c], float(np.tan(np.radians(mo["elbows_out"])))
+        # a forearm that crosses the body bends the elbow too: this part is taken off, so that the elbow has the angle asked
+        # (OpenSim reads 5 degrees more than the angle between the joint centres)
+        cross = mo["arms_across"] * (.22 + .16 * torch.sin(a + .2))
+        cross = torch.minimum(cross, .7 * torch.tan(flexion.clamp(max=1.3)))                # an almost straight arm cannot cross
+        bend = torch.arccos((torch.cos(flexion) * (1 + out ** 2) ** .5 * (1 + cross ** 2) ** .5 + out * cross).clamp(-1, 1))
+        along = torch.stack([torch.full_like(a, o * out), -torch.cos(a), torch.sin(a)], 1)
+        fore = torch.stack([-o * cross, -torch.cos(a + bend), torch.sin(a + bend)], 1)
         want[c] = tuple(torch.einsum("bij,bj->bi", yaw, torch.nn.functional.normalize(x, dim=1)) * l for x, l in zip((along, fore), size[c]))
     lean_t, turn_t = T(np.degrees(forward)), T(chest_turn)
     start = P[:, upper].clone()

@@ -20,7 +20,8 @@ details{border-bottom:1px solid var(--line)}details:last-child{border:0}
 summary{padding:12px 16px;cursor:pointer;font-weight:650}
 .set{padding:8px 16px 12px;display:grid;gap:4px}
 .name{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.name button{font-size:12px;padding:2px 9px}
+.name button{font-size:12px;padding:2px 9px}.tools{display:flex;gap:6px}.name .quiet{border-color:transparent;color:var(--soft)}.name .quiet:hover{border-color:var(--accent)}
+.hint{margin:0;padding:10px 16px;background:var(--tint);border-bottom:1px solid var(--line);font-size:13px}
 .value{display:flex;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
 .value input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
 .value output{min-width:64px;text-align:right}
@@ -58,16 +59,16 @@ progress{flex:1;min-width:140px;height:8px;accent-color:var(--accent)}
 <header>
   <h1>Synthlete</h1>
   <div class="row chips" id="sports" role="group" aria-label="Sport"></div>
-  <div class="row"><label>Athlete number <input type="number" id="seed" value="1" min="0" step="1"></label><button id="draw">Draw another</button></div>
+  <div class="row"><label>Athlete number <input type="number" id="seed" value="1" min="0" step="1"></label><button id="draw" title="What you changed stays. Everything else is drawn again">Draw another</button></div>
   <div class="row push">
-    <label>Athletes <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label><small id="total"></small>
+    <label>How many athletes <input type="number" id="count" value="1" min="1" max="500" style="width:66px"></label><small id="total"></small>
     <label>Quality <select id="quality"><option value="preview">Preview, 360p</option><option value="standard" selected>Standard, 720p</option><option value="high">High, 1080p</option></select></label>
     <button id="yaml">Save settings</button>
     <button class="main" id="go">Make the video</button>
   </div>
 </header>
 <main>
-  <aside id="settings"></aside>
+  <aside><p class="hint" id="crowd" hidden>Several athletes: what you did not change is drawn at random for each one. The preview shows the first.</p><div id="settings"></div></aside>
   <section>
     <div class="view"><canvas id="view"></canvas><div class="facts" id="facts"></div><div class="note" id="note">Drag to turn, wheel to zoom</div></div>
     <div class="error" id="error" role="alert"></div>
@@ -89,66 +90,97 @@ async function post(path, body) {
 const fail = e => { $("error").textContent = e.message || String(e); };
 
 // ---- settings
+// One athlete is shown. A setting nobody touched keeps its random draw: the row shows the value drawn for this athlete.
+// Moving it fixes the value. "Several" turns the row into a list of values or a range.
+let drawn = {}, rows = [];
+const many = v => !!v && typeof v === "object";
+const set = (g, k) => (touched[g + "." + k] !== undefined);
+const touched = {};                                            // the random draw each touched setting came from
+function change(g, k, value) {
+  if (!set(g, k)) touched[g + "." + k] = {before: config[g][k]};
+  config[g][k] = value; changed();
+}
+function back(g, k) {
+  const was = touched[g + "." + k].before;
+  if (was === undefined) delete config[g][k]; else config[g][k] = was;
+  delete touched[g + "." + k]; redraw().catch(fail); changed();
+}
+const several = (g, k) => set(g, k) && many(config[g][k]);     // a list or a range somebody asked for
+const now = (g, s) => { const v = config[g][s.key]; return many(v) ? drawn[g]?.[s.key] : v; };
+function head(g, s, toSeveral, toOne) {
+  const on = several(g, s.key), kids = [make("span", {textContent: s.label})], right = make("div", {className: "tools"});
+  if (set(g, s.key)) { const b = make("button", {textContent: "Reset", className: "quiet", ariaLabel: `Reset ${s.label}`}); b.onclick = () => back(g, s.key); right.append(b); }
+  const b = make("button", {textContent: on ? "One value" : "Several…", className: on ? "on" : "", ariaLabel: on ? `One value for ${s.label}` : `Several values for ${s.label}`});
+  b.onclick = on ? toOne : toSeveral; right.append(b);
+  return make("div", {className: "name"}, ...kids, right);
+}
+function kinds(options, chosen, pick) {                        // two ways to have several values
+  const box = make("div", {className: "chips"});
+  options.forEach(([key, text]) => { const b = make("button", {textContent: text, className: key === chosen ? "on" : "", ariaPressed: key === chosen}); b.onclick = () => pick(key); box.append(b); });
+  return box;
+}
 function numberRow(g, s) {
-  const read = () => config[g][s.key];
   const box = make("div", {className: "set"});
   const digits = Math.max(0, -Math.floor(Math.log10(s.step) + 1e-9)) + (s.step === .0025 ? 1 : 0);
-  const show = v => `${(+v).toFixed(digits)}${s.unit ? (s.unit === "°" ? "" : " ") + s.unit : ""}`;
-  const middle = v => typeof v === "number" ? v : v && v.uniform ? (v.uniform[0] + v.uniform[1]) / 2 : v && v.normal ? v.normal[0] : v && (v.choice || v.each) ? (v.choice || v.each)[0] : s.default ?? (s.low + s.high) / 2;
+  const clip = x => Math.max(s.low, Math.min(s.high, x)), round = x => +(Math.round(clip(x) / s.step) * s.step).toFixed(4);
+  const unit = s.unit === "°" ? "°" : s.unit ? " " + s.unit : "";
+  const center = () => { const v = now(g, s) ?? s.default; return round(v ?? (s.low + s.high) / 2); };
+  const spread = () => (s.high - s.low) * .15;
+  const list = () => { const m = center(), w = spread(); return {each: [...new Set([round(m - w), m, round(m + w)])]}; };
+  const range = () => { const was = touched[g + "." + s.key]?.before, m = center(), w = spread(); return was?.uniform ? {uniform: [...was.uniform]} : {uniform: [round(m - w), round(m + w)]}; };
   const draw = () => {
-    const v = read(), fixed = typeof v !== "object";
-    const mode = make("button", {textContent: fixed ? "Fixed" : v.each ? "All of" : "Random", className: fixed ? "" : "on", title: "Fixed: one value. Random: a new value for each athlete. All of: one clip per value, for the same athlete"});
-    mode.onclick = () => {
-      const m = middle(v), w = (s.high - s.low) * .15, round = x => +(Math.round(Math.max(s.low, Math.min(s.high, x)) / s.step) * s.step).toFixed(4);
-      config[g][s.key] = fixed ? {uniform: [round(m - w), round(m + w)]} : v.each ? round(m) : {each: [...new Set([round(m - w), round(m), round(m + w)])]};
-      draw(); changed();
-    };
-    const line = make("div", {className: "value"});
-    if (fixed) {
-      const now = v ?? s.default ?? s.low, out = make("output", {textContent: show(now)});
-      const slide = make("input", {type: "range", min: s.low, max: s.high, step: s.step, value: now, ariaLabel: s.label});
-      slide.oninput = () => { config[g][s.key] = +slide.value; out.textContent = show(slide.value); changed(); };
+    const v = config[g][s.key], line = make("div", {className: "value"}), parts = [];
+    if (!several(g, s.key)) {
+      const value = now(g, s) ?? s.default, out = make("output", {textContent: value == null ? "auto" : (+value).toFixed(digits) + unit});
+      const slide = make("input", {type: "range", min: s.low, max: s.high, step: s.step, ariaLabel: s.label});
+      slide.value = value ?? (s.low + s.high) / 2;
+      slide.oninput = () => { const first = !set(g, s.key); change(g, s.key, +slide.value); out.textContent = (+slide.value).toFixed(digits) + unit; if (first) box.firstChild.replaceWith(top()); };
       line.append(slide, out);
-    } else if (v.each) {
-      const list = make("input", {type: "text", value: v.each.join(", "), ariaLabel: `${s.label}, values separated by commas`, className: "list"});
-      list.onchange = () => {
-        const now = list.value.split(/[,;\s]+/).filter(Boolean).map(Number).filter(x => Number.isFinite(x)).map(x => Math.max(s.low, Math.min(s.high, x)));
-        if (now.length) config[g][s.key] = {each: [...new Set(now)]};
-        draw(); changed();
-      };
-      line.append(list, s.unit);
-    } else if (v.choice) line.append(make("span", {textContent: "one of " + v.choice.map(show).join(", ")}));
-    else {
-      const ends = v.uniform ? v.uniform : [v.min ?? v.normal[0] - 2 * v.normal[1], v.max ?? v.normal[0] + 2 * v.normal[1]];
-      const inputs = ends.map((x, i) => make("input", {type: "number", min: s.low, max: s.high, step: s.step, value: x, ariaLabel: `${s.label}, ${i ? "highest" : "lowest"}`}));
-      inputs.forEach(i => i.onchange = () => { const [a, b] = inputs.map(x => +x.value); config[g][s.key] = {uniform: [Math.min(a, b), Math.max(a, b)]}; changed(); });
-      line.append("from", inputs[0], "to", inputs[1], s.unit);
+    } else {
+      parts.push(kinds([["each", "One clip per value"], ["uniform", "Random in a range"]], v.each ? "each" : "uniform", k => { change(g, s.key, k === "each" ? list() : range()); draw(); }));
+      if (v.each) {
+        const text = make("input", {type: "text", value: v.each.join(", "), ariaLabel: `${s.label}, values separated by commas`, className: "list"});
+        text.onchange = () => {
+          const values = text.value.split(/[,;\s]+/).filter(Boolean).map(Number).filter(Number.isFinite).map(clip);
+          if (values.length) change(g, s.key, {each: [...new Set(values)]});
+          draw();
+        };
+        line.append(text, s.unit);
+      } else {
+        const ends = v.uniform.map((x, i) => make("input", {type: "number", min: s.low, max: s.high, step: s.step, value: x, ariaLabel: `${s.label}, ${i ? "highest" : "lowest"}`}));
+        ends.forEach(e => e.onchange = () => { const [a, b] = ends.map(x => clip(+x.value)); change(g, s.key, {uniform: [Math.min(a, b), Math.max(a, b)]}); });
+        line.append("from", ends[0], "to", ends[1], s.unit);
+      }
     }
-    box.replaceChildren(make("div", {className: "name"}, s.label, mode), line, ...(s.help ? [make("small", {textContent: s.help})] : []));
+    box.replaceChildren(top(), ...parts, line, ...(s.help ? [make("small", {textContent: s.help})] : []));
   };
-  draw();
+  const top = () => head(g, s, () => { change(g, s.key, list()); draw(); }, () => { change(g, s.key, center()); draw(); });
+  box.draw = draw; draw();
   return box;
 }
 function choiceRow(g, s) {
-  const box = make("div", {className: "set"}), chips = make("div", {className: "chips"});
-  const chosen = () => { const v = config[g][s.key]; return v === undefined ? s.choices.slice(0, 1) : v && (v.choice || v.each) ? v.choice || v.each : [v]; };
-  const all = make("button", {title: "Random: one is drawn for each athlete. All of: one clip for each, for the same athlete"});
-  const label = () => { const v = config[g][s.key]; all.hidden = !(v && (v.choice || v.each)); all.textContent = v && v.each ? "All of" : "Random"; all.className = "on"; };
-  all.onclick = () => { const v = config[g][s.key]; config[g][s.key] = v.each ? {choice: v.each} : {each: v.choice}; label(); changed(); };
-  s.choices.forEach(c => {
-    const b = make("button", {textContent: nice(c)});
-    const paint = () => { const on = chosen().includes(c); b.className = on ? "on" : ""; b.ariaPressed = on; };
-    b.onclick = () => {
-      let now = chosen().includes(c) ? chosen().filter(x => x !== c) : [...chosen(), c];
-      if (!now.length) now = [c];
-      config[g][s.key] = now.length === 1 ? now[0] : {[config[g][s.key]?.each ? "each" : "choice"]: now};
-      chips.childNodes.forEach(x => x.paint()); label(); changed();
-    };
-    b.paint = paint; paint(); chips.append(b);
-  });
-  label();
-  box.append(make("div", {className: "name"}, s.label, all), chips);
+  const box = make("div", {className: "set"});
+  const draw = () => {
+    const v = config[g][s.key], on = several(g, s.key), kind = v?.each ? "each" : "choice";
+    const chosen = on ? v[kind] : [now(g, s) ?? s.choices[0]], chips = make("div", {className: "chips"});
+    s.choices.forEach(c => {
+      const b = make("button", {textContent: nice(c), className: chosen.includes(c) ? "on" : "", ariaPressed: chosen.includes(c)});
+      b.onclick = () => {
+        if (!on) change(g, s.key, c);
+        else { const next = chosen.includes(c) ? chosen.filter(x => x !== c) : [...chosen, c]; change(g, s.key, {[kind]: next.length ? next : [c]}); }
+        draw();
+      };
+      chips.append(b);
+    });
+    const top = head(g, s, () => { change(g, s.key, {each: [...s.choices]}); draw(); }, () => { const shown = drawn[g]?.[s.key]; change(g, s.key, chosen.includes(shown) ? shown : chosen[0]); draw(); });
+    box.replaceChildren(top, ...(on ? [kinds([["each", "One clip for each"], ["choice", "One at random"]], kind, k => { change(g, s.key, {[k]: chosen}); draw(); })] : []), chips);
+  };
+  box.draw = draw; draw();
   return box;
+}
+async function redraw() {                                      // the values drawn for the athlete shown
+  drawn = await (await post("/api/draw", {config, seed: +$("seed").value})).json();
+  rows.forEach(r => r.draw());
 }
 let timer;
 const changed = () => { clearTimeout(timer); timer = setTimeout(preview, 700); total(); };
@@ -157,6 +189,7 @@ function total() {                                             // how many clips
   for (const values of Object.values(config)) if (values && typeof values === "object" && !Array.isArray(values)) for (const v of Object.values(values)) if (v && v.each) each *= v.each.length;
   const n = each * (+$("count").value || 1), cams = config.cameras ? config.cameras.length : 1;
   $("total").textContent = (each > 1 ? `× ${each} variants = ${n} clips` : "") + (cams > 1 ? ` · ${cams} cameras each` : "");
+  const crowd = +$("count").value > 1; $("crowd").hidden = !crowd;
   $("go").textContent = n > 1 ? `Make ${n} clips` : cams > 1 ? `Make ${cams} videos` : "Make the video";
 }
 
@@ -277,12 +310,12 @@ canvas.addEventListener("wheel", e => { e.preventDefault(); zoom = Math.max(1.4,
 
 // ---- clips
 const words = {"views.mp4": "All the cameras", "calibration.zip": "Calibration", "videos.zip": "Videos", "video.mp4": "Video", "review.mp4": "Review video", "events.csv": "Foot contacts", "angles.mot": "OpenSim angles", "markers.trc": "Markers", "model.osim": "OpenSim model", "camera.json": "Camera", "points.npz": "2D and 3D points", "settings.yaml": "Settings"};
-let drawn = "";
+let listed = "";
 async function clips() {
   try {
     const list = await (await fetch("/api/clips")).json(), key = list.map(c => c.name + c.step).join();
-    if (key !== drawn) {
-      drawn = key;
+    if (key !== listed) {
+      listed = key;
       $("clips").replaceChildren(...list.map(c => {
         const foot = make("div", {className: "foot"}, make("h2", {textContent: c.name})), card = make("div", {className: "clip"});
         if (c.step === "done") {
@@ -296,16 +329,19 @@ async function clips() {
     list.forEach(c => { const p = $("p_" + c.name); if (p) p.value = c.share; });
   } catch (e) { fail(new Error("Synthlete is not running any more. Start it again with: synthlete ui")); }
 }
-$("draw").onclick = () => { $("seed").value = Math.floor(Math.random() * 10000); preview(); };
-$("seed").onchange = preview;
+const another = () => { redraw().catch(fail); preview(); };
+$("draw").onclick = () => { $("seed").value = Math.floor(Math.random() * 10000); another(); };
+$("seed").onchange = another;
 $("count").oninput = total;
 $("go").onclick = async () => { try { $("error").textContent = ""; await post("/api/generate", {config, seed: +$("seed").value, count: +$("count").value, quality: $("quality").value}); clips(); } catch (e) { fail(e); } };
-$("yaml").onclick = async () => { try { const text = await (await post("/api/yaml", {config})).text(); make("a", {href: URL.createObjectURL(new Blob([text])), download: "my_settings.yaml"}).click(); } catch (e) { fail(e); } };
+$("yaml").onclick = async () => { try { const text = await (await post("/api/yaml", {config, seed: +$("seed").value, count: +$("count").value || 1})).text(); make("a", {href: URL.createObjectURL(new Blob([text])), download: "my_settings.yaml"}).click(); } catch (e) { fail(e); } };
 async function begin(sport) {
   const d = await (await fetch("/api/settings" + (sport ? "?sport=" + sport : ""))).json();
-  config = d.config; groups = d.groups;
+  config = d.config; groups = d.groups; rows = [];
+  Object.keys(touched).forEach(k => delete touched[k]);
+  drawn = await (await post("/api/draw", {config, seed: +$("seed").value})).json();
   $("sports").replaceChildren(...d.sports.map(s => { const on = s === d.chosen, b = make("button", {textContent: nice(s)[0].toUpperCase() + nice(s).slice(1), className: on ? "on" : "", ariaPressed: on}); b.onclick = () => begin(s).catch(fail); return b; }));
-  $("settings").replaceChildren(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const rows = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); if (g.group === "camera") box.append(camerasBox(rows.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...rows); return box; }));
+  $("settings").replaceChildren(...groups.map((g, i) => { config[g.group] ??= {}; const box = make("details", {open: i < 1 && !config.cameras || g.group === "camera" && !!config.cameras}, make("summary", {textContent: g.title})); const mine = g.rows.map(s => (s.choices ? choiceRow : numberRow)(g.group, s)); rows.push(...mine); if (g.group === "camera") box.append(camerasBox(mine.filter((_, k) => g.rows[k].key !== "fps"))); box.append(...mine); return box; }));
   total();
   if (sport) preview();
 }

@@ -101,6 +101,17 @@ def start(name: str) -> dict:
     return config
 
 
+def saved(config: dict, seed: int, count: int) -> str:
+    """The settings as a file. For one athlete the values drawn are written, so that the file makes this athlete again."""
+    import yaml
+    if count == 1:
+        crossed, config = params.grid(config), params.sample(config, seed, 0)
+        for path, values in crossed.items():
+            config = params.set_value(config, path, {"each": values})
+    command = f"synthlete generate my_settings.yaml --seed {seed}" + (f" -n {count}" if count > 1 else "")
+    return f"# Make it again with: {command}\n" + yaml.safe_dump(config, sort_keys=False)
+
+
 def handler(studio: Studio, port: int, config: str = "cycling"):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -168,9 +179,10 @@ def handler(studio: Studio, port: int, config: str = "cycling"):
                     return self.answer(studio.preview(order["config"], int(order["seed"])), "application/octet-stream")
                 if self.path == "/api/generate":
                     return self.json(studio.order(order["config"], int(order["seed"]), int(order["count"]), order["quality"]))
+                if self.path == "/api/draw":
+                    return self.json(params.sample(order["config"], int(order["seed"]), 0))
                 if self.path == "/api/yaml":
-                    import yaml
-                    return self.answer(yaml.safe_dump(order["config"], sort_keys=False).encode(), "text/plain; charset=utf-8")
+                    return self.answer(saved(order["config"], int(order.get("seed", 0)), int(order.get("count", 1))).encode(), "text/plain; charset=utf-8")
             except (ValueError, KeyError, TypeError, RuntimeError, OSError) as error:
                 return self.json({"error": str(error)}, 400)
             return self.json({"error": "not found"}, 404)

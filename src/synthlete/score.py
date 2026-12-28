@@ -77,3 +77,32 @@ def compare(truth_path, estimate_path) -> dict[str, dict[str, float]]:
     if not result:
         raise ValueError("no angle has the same name in both files")
     return result
+
+
+def compare_folder(truth_folder, estimate_folder) -> dict:
+    """Every clip of a folder. Estimates are named like the clips: name.mot, name.csv, or name/angles.mot.
+
+    Left and right count together. A clip without an estimate is listed as missing: it never improves a mean in silence.
+    """
+    estimates, clips, missing = Path(estimate_folder), {}, []
+    for truth in sorted(Path(truth_folder).glob("*/angles.mot")):
+        name = truth.parent.name
+        tries = [estimates / f"{name}{end}" for end in (".mot", ".sto", ".csv")] + [estimates / name / f"angles{end}" for end in (".mot", ".sto", ".csv")]
+        found = next((f for f in tries if f.exists()), None)
+        if found is None:
+            missing.append(name)
+        else:
+            clips[name] = compare(truth, found)
+    if not clips and not missing:
+        raise ValueError(f"no clip with angles.mot in {truth_folder}")
+    if not clips:
+        raise ValueError(f"no estimate found in {estimates}: name them like the clips, for example {missing[0]}.mot")
+    table: dict[str, dict[str, list]] = {}
+    for result in clips.values():
+        for angle, r in result.items():
+            both = angle[:-2] if angle.endswith(("_l", "_r")) else angle
+            table.setdefault(both, {}).setdefault("rmse", []).append(r["rmse"])
+            table[both].setdefault("offset", []).append(r["offset"])
+    angles = {k: {"rmse": float(np.mean(v["rmse"])), "worst": float(np.max(v["rmse"])), "offset": float(np.mean(v["offset"])), "curves": len(v["rmse"])} for k, v in table.items()}
+    partial = [n for n, r in clips.items() if min(x["coverage"] for x in r.values()) < .9]
+    return {"clips": len(clips), "missing": missing, "partial": partial, "angles": angles, "by_clip": clips}
