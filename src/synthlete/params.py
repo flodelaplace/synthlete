@@ -122,7 +122,7 @@ def batch(config: dict, n: int = 1, seed: int = 0):
                 settings = set_value(settings, path, value)
             what = [f"{path.split('.')[-1]} {value}" for path, value in zip(crossed, values)]
             short = "_".join(re.sub(r"[^A-Za-z0-9-]+", "_", w) for w in what) if len(what) < 3 else f"v{j:03d}"
-            yield f"{kind}_{seed}_{i:04d}" + (f"_{short}" if what else ""), i, settings, ", ".join(w.replace("_", " ") for w in what)
+            yield f"{kind}_{seed}_{i:04d}" + (f"_{short}" if what else ""), i, settings, ", ".join(w.replace("_", " ") for w, values in zip(what, crossed.values()) if len(values) > 1)
 
 
 def parse_values(text: str) -> tuple[str, list]:

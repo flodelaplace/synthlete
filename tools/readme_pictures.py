@@ -2,8 +2,9 @@
 
     python tools/readme_pictures.py work_folder [part ...]
 
-Parts: films, hero, sheets, or the name of one sheet. Finished clips are not made twice.
+Parts: films, hero, trail, sheets, or the name of one sheet. Finished clips are not made twice.
 """
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,21 +22,23 @@ def sweep(**values) -> list[str]:
 
 
 FILMS = {                                          # the film on the first page: one athlete of each sport
-    "cycling": ["cycling", "--seed", "4", *sweep(motion__duration=2.6, camera__azimuth=62, look__scene="workshop", look__fit="tight", camera__type="tripod")],
+    "cycling": ["cycling", "--seed", "4", *sweep(motion__duration=2.6, camera__azimuth=62, camera__distance=2.7, look__scene="workshop", look__fit="tight", look__outfit="bright", camera__type="tripod")],
     "running": ["running", "--seed", "6", *sweep(motion__duration=2.6, camera__azimuth=70, look__scene="track", camera__type="car", camera__distance=3.2)],
     "squat": ["squat_barbell", "--seed", "3", *sweep(motion__duration=2.6, camera__azimuth=50, look__scene="gym", camera__distance=3.2)],
 }
+CLEAR = {"look__fit": "tight", "look__outfit": "bright", "look__scene": "gym", "camera__distance": 2.9}
+TRAIL = ["running", "--seed", "6", *sweep(motion__duration=3, look__scene="path", camera__type="car", camera__azimuth=35, camera__distance=3.6)]
 SHEETS = {
     "athletes": ["cycling", "-n", "12", "--seed", "2"],
     "runners": ["running", "-n", "12", "--seed", "2"],
-    "positions": ["cycling", "cycling_aero", "cycling_standing"],                       # one picture of each
-    "squats": ["squat", "squat_overhead", "squat_barbell", "squat_single_leg"],
-    "trunk": ["cycling", "-n", "1", "--seed", "4", "--skeleton", "--columns", "2", *sweep(bike__trunk_angle="30,42,52")],
+    "positions": {"cycling": 2, "cycling_aero": 3, "cycling_standing": 5},                   # one athlete (seed) of each
+    "squats": {"squat": 2, "squat_overhead": 4, "squat_barbell": 6, "squat_single_leg": 8},
+    "trunk": ["cycling", "-n", "1", "--seed", "4", "--skeleton", "--columns", "2", *sweep(bike__trunk_angle="30,42,52", **CLEAR)],
     "viewpoints": ["cycling", "-n", "1", "--seed", "4", *sweep(camera__azimuth="25,60,90,140")],
-    "builds": ["cycling", "-n", "1", "--seed", "4", "--columns", "3", *sweep(body__bmi="19,24,32")],
+    "builds": ["cycling", "-n", "1", "--seed", "4", "--columns", "3", *sweep(body__bmi="19,24,32", **CLEAR)],
     "cameras": ["cycling", "-n", "1", "--seed", "9", "--columns", "3", *sweep(look__scene="road", camera__type="roadside,car,drone")],
-    "clothes": ["cycling", "-n", "1", "--seed", "5", "--columns", "2", *sweep(look__fit="tight,loose")],
-    "multicamera": ["cycling", "-n", "1", "--seed", "5", "--cameras", "4", "--columns", "2", *sweep(look__scene="lab")],
+    "clothes": ["cycling", "-n", "1", "--seed", "5", "--columns", "2", *sweep(look__fit="tight,loose", look__outfit="bright", look__scene="gym", camera__distance=2.9)],
+    "multicamera": ["cycling", "-n", "1", "--seed", "5", "--cameras", "4", "--columns", "2", *sweep(look__scene="lab", look__outfit="bright")],
 }
 
 
@@ -72,21 +75,32 @@ def hero(clips: dict, target: Path, width: int = 400, fps: int = 12, seconds: fl
                 d.ellipse((px - 4, py - 4, px + 4, py + 4), fill=colour)
                 d.text((x + at, top - 16), f"{name} {value:.0f}°", font=font(12), fill=colour, anchor="lm")
         pictures.append(page)
-    palette = pictures[len(pictures) // 2].quantize(255, dither=Image.Dither.NONE)
-    pictures = [p.quantize(palette=palette, dither=Image.Dither.NONE) for p in pictures]
-    pictures[0].save(target, save_all=True, append_images=pictures[1:], duration=round(1000 / fps), loop=0, optimize=True)
+    raw = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-framerate", str(fps), "-i", "-"]
+    gif(raw, target, "null", 255, b"".join(p.tobytes() for p in pictures), "diff")
+
+
+def gif(source: list[str], target: Path, change: str, colours: int, data: bytes | None = None, count: str = "full") -> None:
+    """A film as a GIF. count="diff": colours chosen for what moves, which leaves no stains on the clothes."""
+    from synthlete.render.review import ffmpeg
+    look = f"{change},split[a][b];[a]palettegen=stats_mode={count}:max_colors={colours}[p];[b][p]paletteuse=dither=none"
+    subprocess.run([ffmpeg(), "-v", "error", "-y", *source, "-vf", look, str(target)], input=data, check=True)
     print(target, f"{target.stat().st_size / 1e6:.1f} MB")
 
 
-def make_sheet(name: str, command: list[str], work: Path, width: int = 1800) -> None:
+def review_gif(folder: Path, target: Path, width: int = 800, fps: int = 14) -> None:
+    """The review video of a clip, as a picture that moves."""
+    gif(["-i", str(folder / "review.mp4")], target, f"fps={fps},scale={width}:-1:flags=lanczos", 160)
+
+
+def make_sheet(name: str, command, work: Path, width: int = 1800) -> None:
     from synthlete.generate import sheet
     target = work / name / "sheet.jpg"
-    if "-n" in command:
+    if isinstance(command, list):
         main(["photo", *command, "-o", str(work / name)])
     else:
-        for kind in command:
-            main(["photo", kind, "-n", "1", "--seed", "7", "-o", str(work / name / kind)])
-        sheet([[next((work / name / kind).rglob("frames/**/*.jpg"))] for kind in command], target, len(command), command)
+        for kind, seed in command.items():
+            main(["photo", kind, "-n", "1", "--seed", str(seed), *sweep(camera__distance=3.4), "-o", str(work / name / kind)])
+        sheet([[next((work / name / kind).rglob("frames/**/*.jpg"))] for kind in command], target, len(command), [kind.replace("_", " ") for kind in command])
     image = Image.open(target).convert("RGB")
     if image.width > width:
         image = image.resize((width, round(image.height * width / image.width)), Image.LANCZOS)
@@ -94,12 +108,15 @@ def make_sheet(name: str, command: list[str], work: Path, width: int = 1800) -> 
 
 
 if __name__ == "__main__":
-    work, parts = Path(sys.argv[1]), sys.argv[2:] or ["films", "hero", "sheets"]
+    work, parts = Path(sys.argv[1]), sys.argv[2:] or ["films", "hero", "trail", "sheets"]
     if "films" in parts:
         for name, command in FILMS.items():
             main(["generate", *command, "-o", str(work / name), "--keep-pictures"])
     if "hero" in parts:
         hero({name.capitalize(): next(iter(sorted((work / name).glob("*/angles.mot")))).parent for name in FILMS}, DOCS / "hero.gif")
+    if "trail" in parts:
+        main(["generate", *TRAIL, "-o", str(work / "trail")])
+        review_gif(next(iter(sorted((work / "trail").glob("*/review.mp4")))).parent, DOCS / "running.gif")
     for name, command in SHEETS.items():
         if "sheets" in parts or name in parts:
             make_sheet(name, command, work)

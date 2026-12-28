@@ -270,14 +270,22 @@ def render(folder, xray: bool = False, frames: list[int] | None = None, progress
 
 
 def photo(settings: dict, folder, seed: int = 0, quality: str = "preview", skeleton: bool = False, assets=None) -> list[Path]:
-    """One picture (and the same with the skeleton), to look at settings without waiting for a video."""
-    settings = {**settings, "motion": {**settings.get("motion", {}), "duration": .4, "run_length": 99.}, "camera": {**settings.get("camera", {}), "fps": 30}}
+    """One picture (and the same with the skeleton), to look at settings without waiting for a video. A squat is shown at its lowest point."""
+    from .motion.defaults import SQUAT
+    squat, motion, duration, fps = settings.get("sport") == "squat", settings.get("motion", {}), .4, 30
+    if squat:
+        time = {**SQUAT["motion"], **motion}
+        duration, fps = .25 * time["rest"] + .45 + 1.1 * time["down_time"], 15
+    settings = {**settings, "motion": {**motion, "duration": duration, "run_length": 99.}, "camera": {**settings.get("camera", {}), "fps": fps}}
     folder = Path(folder)
     prepare(settings, folder, seed, quality, assets)
-    out = []
+    out, shown = [], 6
+    if squat:
+        with np.load(folder / "clip.npz") as clip:
+            shown = int(clip["vertices"][..., 1].max(1).argmin())
     for name, xray in (("frames", False), ("xray", True))[:2 if skeleton else 1]:
-        render(folder, xray, [6])
-        out += sorted((folder / name).rglob("00006.jpg"))
+        render(folder, xray, [shown])
+        out += sorted((folder / name).rglob(f"{shown:05d}.jpg"))
     return out
 
 

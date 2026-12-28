@@ -69,3 +69,8 @@ def test_sweep_a_setting_that_is_not_in_the_file(tmp_path):
     assert all(c[2]["look"]["scene"] == "track" for c in clips)
     with pytest.raises(ValueError, match="motion.bounce"):
         ask("motion.bounc=1,2")
+
+
+def test_captions_show_only_what_changes():
+    config = params.set_value(params.set_value(params.load("cycling"), "camera.azimuth", {"each": [30, 60]}), "look.scene", {"each": ["lab"]})
+    assert [caption for *_, caption in params.batch(config, 1, 3)] == ["azimuth 30", "azimuth 60"]

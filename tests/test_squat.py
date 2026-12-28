@@ -97,3 +97,12 @@ def test_raised_arms_are_followed_by_opensim(body):
     assert found["landmark_error_mm"].mean() < 10 and found["landmark_error_mm"].max() < 40
     for side in "lr":
         assert (found["angles"][f"arm_flex_{side}"] > 140).all() and (found["angles"][f"elbow_flex_{side}"] < 40).all()
+
+
+def test_photo_shows_the_lowest_point(tmp_path, monkeypatch):
+    from synthlete import generate
+    asked = []
+    monkeypatch.setattr(generate, "render", lambda folder, xray, pictures: asked.append(pictures[0]))
+    generate.photo(params.sample(params.load("squat"), 5, 0), tmp_path, seed=1)
+    top = np.load(tmp_path / "clip.npz")["vertices"][..., 1].max(1)
+    assert asked == [int(top.argmin())] and top[0] - top.min() > .25
