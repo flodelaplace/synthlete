@@ -78,7 +78,7 @@ All athletes are invented. No recording, face or measure of a real person was us
 
 ## Authors and licence
 
-Florian Delaplace (Université Côte d'Azur, LAMHESS, Nice, France, and Synkro SRL), Sacha Theben and Thomas Theben (Synkro SRL).
+[Florian Delaplace](https://orcid.org/0009-0005-9139-7684) (Université Côte d'Azur, LAMHESS, Nice, France, and Synkro SRL), Sacha Theben and Thomas Theben (Synkro SRL, Brussels, Belgium).
 
 The clips are under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them for anything, also commercial, and cite the authors.
