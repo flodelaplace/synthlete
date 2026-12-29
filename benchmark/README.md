@@ -16,6 +16,13 @@ laboratory. Runners who cross the picture in front of a fixed camera are seen fo
 end. In `running_random_04` the runner comes from far away and starts very small. `in_picture` in `points.npz` says in
 which pictures the athlete is whole.
 
+## Why it was made
+
+Synkro SRL develops software that measures human movement from ordinary video. This set was built as a benchmark to
+validate it, first on cycling and running, where the true joint angles are hard to obtain outside a laboratory. Squats and
+a multi-camera laboratory were then added. It is shared so that anyone can test their own method on the same videos and
+compare the results.
+
 ## What is in the set
 
 | Parts of [v1.yaml](v1.yaml) | Question |
