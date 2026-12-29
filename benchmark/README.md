@@ -2,8 +2,8 @@
 
 156 videos of 87 synthetic athletes, with their OpenSim joint angles: 100 filmed by one camera, and 7 athletes filmed by 8
 synchronised cameras in a laboratory.
-DOI: [10.5281/zenodo.25752537](https://doi.org/10.5281/zenodo.25752537)
-**In preparation: not published yet.**
+
+**Download it on Zenodo:** [10.5281/zenodo.25752537](https://doi.org/10.5281/zenodo.25752537)
 
 | | One camera | Laboratory, 8 cameras |
 |---|---|---|

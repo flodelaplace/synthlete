@@ -167,7 +167,7 @@ people. The knee is a plain hinge (no valgus), and shoulder angles need care. [A
 - [x] Riding out of the saddle, time trial position
 - [x] Squats: two legs, overhead, barbell, one leg
 - [ ] Walking, sprint, jumps
-- [ ] A fixed public test set with a DOI
+- [x] A fixed public test set with a DOI: [156 videos on Zenodo](https://doi.org/10.5281/zenodo.25752537)
 - [ ] Motion blur, lens distortion, phone compression
 
 ## Help and contributing
