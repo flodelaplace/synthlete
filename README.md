@@ -187,4 +187,5 @@ redistributed here:
 
 Rendering uses [Blender](https://www.blender.org) (GPL) and angles use [OpenSim](https://opensim.stanford.edu) (Apache 2.0).
 
-To cite Synthlete itself, use [CITATION.cff](CITATION.cff) (GitHub shows it as *Cite this repository*).
+To cite Synthlete itself, use [CITATION.cff](CITATION.cff) (GitHub shows it as *Cite this repository*). To cite the fixed test
+set, use its own [authors and DOI](benchmark/README.md#authors-and-licence).

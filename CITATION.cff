@@ -7,4 +7,16 @@ authors:
     given-names: Florian
 version: 0.0.1
 license: Apache-2.0
+references:
+  - type: data
+    title: "Synthlete benchmark v1: 156 synthetic sports videos with OpenSim joint angles as ground truth"
+    authors:
+      - family-names: Delaplace
+        given-names: Florian
+      - family-names: Theben
+        given-names: Sacha
+      - family-names: Theben
+        given-names: Thomas
+    doi: 10.5281/zenodo.25752537
+    license: CC-BY-4.0
 repository-code: https://github.com/flodelaplace/synthlete

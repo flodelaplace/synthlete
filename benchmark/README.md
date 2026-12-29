@@ -2,6 +2,7 @@
 
 156 videos of 87 synthetic athletes, with their OpenSim joint angles: 100 filmed by one camera, and 7 athletes filmed by 8
 synchronised cameras in a laboratory.
+DOI: [10.5281/zenodo.25752537](https://doi.org/10.5281/zenodo.25752537)
 **In preparation: not published yet.**
 
 | | One camera | Laboratory, 8 cameras |
@@ -89,6 +90,11 @@ All athletes are invented. No recording, face or measure of a real person was us
 
 The clips are under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them for anything, also commercial, and cite the authors.
-The code that makes them is under Apache 2.0. The true angles come from an OpenSim model: please also cite
+The code that makes them is under Apache 2.0.
+
+> Delaplace F., Theben S., Theben T. (2026). *Synthlete benchmark v1: 156 synthetic sports videos with OpenSim joint angles
+> as ground truth*. Zenodo. https://doi.org/10.5281/zenodo.25752537
+
+The true angles come from an OpenSim model: please also cite
 [Rajagopal 2016](https://doi.org/10.1109/TBME.2016.2586891), [Lai 2017](https://doi.org/10.1007/s10439-017-1920-7) and
 [Uhlrich 2022](https://doi.org/10.1038/s41598-022-13386-9).
