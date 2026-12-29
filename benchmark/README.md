@@ -11,8 +11,10 @@ synchronised cameras in a laboratory.
 | Squats: arms in front, overhead, barbell, one leg | 30 | 16 |
 | Different athletes | 80 | 7 |
 
-Videos are 1280 × 720, 30 pictures per second (some running at 60), 8 seconds. Runners who cross the picture in front of a
-fixed camera are seen for a shorter time.
+Videos are 1280 × 720, 30 pictures per second (some running at 60), 8 seconds, or 6 for cycling and the treadmill in the
+laboratory. Runners who cross the picture in front of a fixed camera are seen for one or two seconds, and leave it at the
+end. In `running_random_04` the runner comes from far away and starts very small. `in_picture` in `points.npz` says in
+which pictures the athlete is whole.
 
 ## What is in the set
 
@@ -73,3 +75,11 @@ hinge, shoulder angles need care, and there is no motion blur, lens distortion o
 [All the limits](../docs/truth.md)
 
 All athletes are invented. No recording, face or measure of a real person was used to draw these clips.
+
+## Authors and licence
+
+Florian Delaplace, Sacha Theben, Thomas Theben. The clips are under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them for anything, also commercial, and cite the authors.
+The code that makes them is under Apache 2.0. The true angles come from an OpenSim model: please also cite
+[Rajagopal 2016](https://doi.org/10.1109/TBME.2016.2586891), [Lai 2017](https://doi.org/10.1007/s10439-017-1920-7) and
+[Uhlrich 2022](https://doi.org/10.1038/s41598-022-13386-9).

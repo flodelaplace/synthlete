@@ -3,16 +3,18 @@
     python tools/benchmark.py plan   list.yaml            choose the seeds that spread skins, clothes, places and cameras best
     python tools/benchmark.py check  list.yaml folder     work out every movement without pictures, keep the draws that hold
     python tools/benchmark.py make   list.yaml folder     make the videos. The same command goes on where it stopped
-    python tools/benchmark.py pack   list.yaml folder     copy what is published to folder/pack
+    python tools/benchmark.py pack   list.yaml folder     copy what is published to folder/pack, and the archives to deposit to folder/deposit
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import time
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -24,6 +26,7 @@ from synthlete import generate, params
 FPS = {"cycling": 30, "squat": 30}                             # running keeps 30 or 60
 SPREAD = ("look.skin", "look.outfit", "look.fit", "look.scene", "look.hair", "camera.side", "camera.type", "motion.foot_strike")
 EVEN = ("body.height", "body.figure", "body.bmi", "camera.azimuth", "bike.trunk_angle", "motion.cadence", "motion.speed", "motion.depth")
+SOURCE = "https://github.com/flodelaplace/synthlete/blob/main"
 PUBLIC = ("video.mp4", "angles.mot", "markers.trc", "points.npz", "camera.json", "events.csv", "settings.yaml")
 
 
@@ -182,9 +185,30 @@ def pack(path: Path, folder: Path) -> None:
         index.append(row)
     keys = list(dict.fromkeys(k for r in index for k in r))
     (out / "index.csv").write_text("\n".join([",".join(keys), *(",".join(str(round(r[k], 3) if isinstance(r.get(k), float) else r.get(k, "")) for k in keys) for r in index)]) + "\n")
+    card = (path.parent / "README.md").read_text(encoding="utf-8").replace("**In preparation: not published yet.**\n", "")
+    card = re.sub(r"\]\((?!http|laboratory)(?:\.\./)?([^)]+)\)", lambda m: f"]({SOURCE}/{'' if '/' in m[1] else 'benchmark/'}{m[1]})", card)
+    (out / "README.md").write_text(card, encoding="utf-8")
+    for name in ("laboratory.jpg", path.name):
+        shutil.copyfile(path.parent / name, out / name)
     files = sorted(f for f in out.rglob("*") if f.is_file() and f.name != "SHA256SUMS")
     (out / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(out).as_posix()}\n" for f in files))
     print(f"{len(index)} clips, {sum(r['videos'] for r in index)} videos, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.0f} MB in {out}")
+    deposit(out, folder / "deposit")
+
+
+def deposit(pack: Path, target: Path) -> None:
+    """One archive per sport and one for the laboratory. Unzipped in the same folder, they give the pack back."""
+    target.mkdir(exist_ok=True)
+    groups: dict[str, list[Path]] = {}
+    for clip in sorted(p for p in pack.iterdir() if p.is_dir()):
+        groups.setdefault("laboratory" if clip.name.startswith("lab_") else clip.name.split("_")[0], []).append(clip)
+    for name, folders in groups.items():
+        with zipfile.ZipFile(target / f"{name}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(f for d in folders for f in d.rglob("*") if f.is_file()):
+                z.write(f, f.relative_to(pack).as_posix())
+    for f in (p for p in pack.iterdir() if p.is_file()):
+        shutil.copyfile(f, target / f.name)
+    print(f"{', '.join(f'{k}.zip ({len(v)} clips)' for k, v in groups.items())} in {target}")
 
 
 if __name__ == "__main__":
