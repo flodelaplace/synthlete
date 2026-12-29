@@ -162,6 +162,18 @@ def make(path: Path, folder: Path, free: float, disk: str) -> int:
     return int(bool(failed))
 
 
+def filmed(settings: dict, info: dict) -> dict:
+    """The settings as they were filmed: a draw may ask for a drone in a room or a treadmill on a road, which is not done."""
+    camera, look = {**settings.get("camera", {})}, {**settings["look"]}
+    if camera.get("type") in generate.OUTDOOR_CAMERAS and look.get("scene", "studio") not in generate.OUTDOORS:
+        camera["type"] = "handheld"
+    if "treadmill" in look:
+        look["treadmill"] = bool(info.get("treadmill", False))
+    if "glasses" in look:
+        look["glasses"] = info["look"]["glasses"]
+    return {**settings, "camera": camera, "look": look}
+
+
 def pack(path: Path, folder: Path) -> None:
     data, out, index = yaml.safe_load(path.read_text()), folder / "pack", []
     names = [name for name, _, _ in clips(data)]
@@ -178,7 +190,8 @@ def pack(path: Path, folder: Path) -> None:
                 shutil.copyfile(file, copy)
         info = json.loads((source / "clip.json").read_text())
         row = {"clip": target.name, "sport": info["sport"], "fps": info["fps"], "pictures": info["pictures"], "videos": len(info.get("cameras", [0]))}
-        s = yaml.safe_load((source / "settings.yaml").read_text())
+        s = filmed(yaml.safe_load((source / "settings.yaml").read_text()), info)
+        (target / "settings.yaml").write_text(yaml.safe_dump(s, sort_keys=False))
         row |= {k.split(".")[-1]: get(s, k) for k in ("body.height", "body.bmi", "body.figure", "camera.azimuth", "camera.side", "camera.type", "look.skin", "look.outfit", "look.fit", "look.scene")}
         if info.get("cameras"):                                # one viewpoint makes no sense for eight cameras
             row |= {"azimuth": "", "side": "", "type": "fixed"}
