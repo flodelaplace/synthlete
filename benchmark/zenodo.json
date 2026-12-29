@@ -3,7 +3,7 @@
     "upload_type": "dataset",
     "title": "Synthlete benchmark v1: 156 synthetic sports videos with OpenSim joint angles as ground truth",
     "creators": [
-      {"name": "Delaplace, Florian", "affiliation": "Université Côte d'Azur, LAMHESS, Nice, France"},
+      {"name": "Delaplace, Florian", "affiliation": "Université Côte d'Azur, LAMHESS, Nice, France; Synkro SRL"},
       {"name": "Theben, Sacha", "affiliation": "Synkro SRL"},
       {"name": "Theben, Thomas", "affiliation": "Synkro SRL"}
     ],
