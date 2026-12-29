@@ -78,7 +78,9 @@ All athletes are invented. No recording, face or measure of a real person was us
 
 ## Authors and licence
 
-Florian Delaplace, Sacha Theben, Thomas Theben. The clips are under
+Florian Delaplace (Université Côte d'Azur, LAMHESS, Nice, France), Sacha Theben and Thomas Theben (Synkro SRL).
+
+The clips are under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them for anything, also commercial, and cite the authors.
 The code that makes them is under Apache 2.0. The true angles come from an OpenSim model: please also cite
 [Rajagopal 2016](https://doi.org/10.1109/TBME.2016.2586891), [Lai 2017](https://doi.org/10.1007/s10439-017-1920-7) and
