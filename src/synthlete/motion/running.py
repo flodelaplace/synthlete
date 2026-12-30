@@ -338,7 +338,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     want, sway = {}, T(np.tan(np.radians(mo["trunk_sway"])) * np.cos(q - .3) + np.radians(.5) * vary * _smooth_noise(rng, n, fps, 1.2)[:, 0])
     wander = {c: _smooth_noise(rng, n, fps, 1.5)[:, 0] for c in SIDES}
     for c in SIDES:
-        beat = np.cos(q + (np.pi / 2 if c == "l" else -np.pi / 2) + .10)                   # each arm with the opposite leg
+        beat = np.cos(q + (-np.pi / 2 if c == "l" else np.pi / 2) + .10)                   # each arm with the opposite leg
         a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat + carried)              # arm angle, forwards positive
         flexion = T(np.radians(mo["elbow_flexion"] - 5 + 9 * beat).clip(np.radians(4)))
         o, out = side[c], float(np.tan(np.radians(mo["elbows_out"])))

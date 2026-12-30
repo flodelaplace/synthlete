@@ -131,3 +131,13 @@ def test_hands_swing_in_front_as_well_as_behind(body, elbow):
     j = {n: c["joints"][:, i] for i, n in enumerate(c["joint_names"])}
     hand = (j["l_wrist"] - j["l_uparm"])[:, 2]
     assert hand.max() > .18 and -.32 < hand.min() < -.05
+
+
+@pytest.mark.parametrize("speed", [2.5, 5.])
+def test_each_arm_swings_with_the_opposite_leg(body, speed):
+    c = running.run(body, clip(3, fps=30, speed=speed), seed=3)
+    j = {n: c["joints"][:, i, 2] for i, n in enumerate(c["joint_names"])}
+    ahead = {s: (j[f"{s}_lowarm"] - j[f"{s}_uparm"], j[f"{s}_lowleg"] - j[f"{s}_upleg"]) for s in "lr"}      # elbow, knee
+    for s, other in ("lr", "rl"):
+        assert np.corrcoef(ahead[s][0], ahead[other][1])[0, 1] > .7
+        assert np.corrcoef(ahead[s][0], ahead[s][1])[0, 1] < -.7
