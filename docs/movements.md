@@ -27,7 +27,7 @@ have a very low trunk on 700C wheels. `clip.json` gives the angles obtained and 
 **Places.** On a treadmill in a clinic, a gym, at home or in the laboratory. Across the laboratory, for real. On an athletics
 track, a trail or a road.
 
-**Cameras outdoors.** `tripod` stands still and the runner crosses the picture. `roadside` stands still and turns to follow.
+**Cameras outdoors.** `tripod` stands still and the runner crosses the picture. `roadside` stands still and turns to follow. For a long pass it stands further away, up to 7 m, with a longer lens.
 `car` travels next to the runner, `drone` flies around, `handheld` is somebody who follows on foot. Several fixed cameras
 with their calibration files work outdoors and in the laboratory.
 

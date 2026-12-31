@@ -84,6 +84,13 @@ def frame(camera: dict, top: float, width: int, height: int) -> tuple[dict, floa
     return {**camera, "distance": round(float(max(camera["distance"], (top / 2 + .12) / half + .35)), 2)}, top / 2
 
 
+def step_back(camera: dict, speed: float, seconds: float) -> dict:
+    """At the roadside, a long pass is filmed from further away with a longer lens: the athlete stays large enough far from the camera."""
+    away = float(np.clip(.5 * speed * seconds / 2, camera["distance"], max(camera["distance"], 7.)))
+    lens = np.degrees(2 * np.arctan(np.tan(np.radians(camera["field_of_view"] / 2)) * camera["distance"] / away))
+    return {**camera, "distance": round(away, 2), "field_of_view": round(float(lens), 2)} if away > camera["distance"] else camera
+
+
 def project(points: np.ndarray, camera: dict) -> np.ndarray:
     """(frames, n, 3) in metres to (frames, n, 2) in pixels."""
     r, p, k = (np.array(x) for x in (camera["camera_path"]["rotation"], camera["camera_path"]["position"], camera["camera_matrix"]))
@@ -212,8 +219,10 @@ def prepare(settings: dict, folder, seed: int = 0, quality: str = "standard", as
         points = {"cameras": [v["name"] for v in views], "points_2d": np.stack(seen), "in_picture": np.stack(inside)}
     else:
         placed, aim = frame({**CAMERA, **settings.get("camera", {})}, top, width, height)
+        if outside and speed and placed["type"] == "roadside":
+            placed = step_back(placed, speed, (len(clip["vertices"]) - 1) / clip["fps"])
         if placed["distance"] != {**CAMERA, **settings.get("camera", {})}["distance"]:
-            settings = {**settings, "camera": {**settings.get("camera", {}), "distance": placed["distance"]}}
+            settings = {**settings, "camera": {**settings.get("camera", {}), **{k: placed[k] for k in ("distance", "field_of_view")}}}
         camera = camera_path(placed, len(clip["vertices"]), width, height, seed, speed if outside else 0., place, DECK if treadmill else 0., aim)
         points = {"points_2d": project(centres, camera), "in_picture": whole(outline, camera)}
     np.savez_compressed(folder / "points.npz", names=list(CENTRES), points_3d=centres, **({"crank_angle": clip["crank_angle"]} if sport == "cycling" else {"on_the_ground": clip["stance"].astype(bool)}), **points)

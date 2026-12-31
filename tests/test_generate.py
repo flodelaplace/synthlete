@@ -28,6 +28,15 @@ def test_camera(kind):
         assert moved == pytest.approx(9 * 89 / 30, rel=.05)
 
 
+def test_a_long_pass_is_filmed_from_further_away():
+    near = {**generate.CAMERA, "type": "roadside", "distance": 4., "field_of_view": 65.}
+    far = generate.step_back(near, 4., 8.)
+    body = np.tile([[0., .1, 0.], [0., 1.7, 0.]], (240, 1, 1))
+    size = [np.ptp(generate.project(body, generate.camera_path(c, 240, 1280, 720, 3, speed=4.))[:, :, 1], axis=1) for c in (near, far)]
+    assert size[1].min() > 1.4 * size[0].min() and size[1].max() == pytest.approx(size[0].max(), rel=.12)
+    assert generate.step_back(near, 2., 2.) == near
+
+
 def test_road_cameras_indoors_are_handheld():
     a, b = (generate.camera_path({"type": k}, 30, 640, 360, 1) for k in ("car", "handheld"))
     assert a == b
