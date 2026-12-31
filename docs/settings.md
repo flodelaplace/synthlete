@@ -51,6 +51,7 @@ A setting that you do not give takes its usual value. A setting that is out of r
 | `bike.crank_length` | 0.15 to 0.185 m | Crank length. Goes with the height unless you set it |
 | `bike.knee_flexion_min` | 15 to 55 ° | Knee at full extension. Sets the saddle height: a small angle is a high saddle |
 | `bike.trunk_angle` | 5 to 65 ° | Trunk angle. From horizontal. Usual values: 28 to 52 on the hoods, 8 to 22 on the pads |
+| `bike.back_rounding` | 0 to 65 ° | Back rounding. The lower back bends from standing, the pelvis does the rest of the lean. Usual values: 24 to 44 on the hoods, 44 to 62 on the pads |
 | `bike.elbow_flexion` | 3 to 110 ° | Elbow flexion. Usual values: 8 to 55 on the hoods, 80 to 100 on the pads |
 | `bike.saddle_setback` | 0.1 to 0.3 m | Saddle setback. Hips behind the bottom bracket. Goes with the height unless you set it |
 | `bike.hand_width` | 0.06 to 0.48 m | Between the hands. Usual values: 0.36 to 0.44 on the hoods, 0.08 to 0.16 on the pads |
@@ -127,13 +128,14 @@ A setting that you do not give takes its usual value. A setting that is out of r
 | `motion.pelvis_sway` | 0 to 0.05 m | Hip sway. The hips move from side to side, each way |
 | `motion.pelvic_drop` | 0 to 14 ° | Pelvic drop. On the side of the swinging leg |
 | `motion.pelvis_rotation` | 0 to 15 ° | Pelvis rotation. Each way |
+| `motion.pelvis_tilt_range` | 0 to 20 ° | Pelvis tilt. Forwards and back twice a stride, from end to end |
 | `motion.step_width` | -0.06 to 0.18 m | Step width. Negative: the feet cross the middle line |
 | `motion.toe_out` | -8 to 25 ° | Toes outwards |
 | `motion.knee_in` | -0.02 to 0.05 m | Knees inwards. During stance |
 | `motion.arm_swing` | 0.2 to 1.8  | Arm swing. 1 = usual for this speed |
 | `motion.arms_across` | 0 to 2  | Arms across. 0 = hands straight ahead, 2 = they cross the middle of the body |
 | `motion.elbows_out` | 0 to 35 ° | Elbows out. Arm away from the trunk |
-| `motion.elbow_flexion` | 10 to 130 ° | Elbow flexion. Mean over a stride. Usual values: 45 to 100 |
+| `motion.elbow_flexion` | 10 to 130 ° | Elbow flexion. Mean over a stride. Usual values: 60 to 110 |
 | `motion.gaze` | -40 to 10 ° | Gaze. 0 = straight ahead, negative = down |
 | `motion.asymmetry` | 0 to 3  | Left / right difference. 1 = natural |
 | `motion.cycle_variability` | 0 to 3  | Step to step variation. 1 = natural |
@@ -174,7 +176,7 @@ A setting that you do not give takes its usual value. A setting that is out of r
 | **Movement** | | |
 | `motion.depth` | 30 to 140 ° | Depth. Knee flexion at the lowest point. 100 to 110: thighs almost horizontal |
 | `motion.trunk_lean` | 0 to 65 ° | Trunk lean. At the lowest point, from vertical |
-| `motion.back_rounding` | 0 to 30 ° | Back rounding. At the lowest point |
+| `motion.back_rounding` | 0 to 40 ° | Back rounding. The lower back, at the lowest point. The pelvis does the rest of the lean |
 | `motion.stance_width` | 0.14 to 0.8 m | Between the feet |
 | `motion.toe_out` | -8 to 45 ° | Toes outwards |
 | `motion.knees_in` | -0.04 to 0.08 m | Knees inwards. At the lowest point. 0 = in line with the feet |

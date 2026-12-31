@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from ..body.mhr import MHRBody, solve
-from .cycling import _LEG, SIDES, _bend, _pitch, _rx, _ry, _smooth_noise
+from .cycling import BACK, _LEG, SIDES, _bend, _pitch, _rx, _ry, _smooth_noise
 from .defaults import SQUAT as DEFAULTS, SQUAT_KINDS
 
 SHOE = .026                                       # thickness of the sole, m
@@ -131,7 +131,11 @@ def squat(body: MHRBody, params: dict, seed: int = 0) -> dict:
     bend = T(np.radians(knee_want))
     for i in (0, 1):
         guess[:, 7 + 7 * i + 2], guess[:, 7 + 7 * i + 3] = -.85 * bend, bend
-    guess[:, 3:5] += T(np.radians(mo["back_rounding"]) * w)[:, None] / 2
+    # the lean of the trunk is shared: the lower back rounds, mostly in the second half of the way down, and the pelvis does the rest
+    upright = 90 - float(_pitch((k0[shoulders].mean(0) - k0[hips].mean(0))[None])[0])
+    rounding = mo["back_rounding"] * w ** 1.5
+    guess[:, 0] += T(np.radians(lean_want - upright - BACK * rounding))
+    guess[:, 3:5] += T(np.radians(rounding))[:, None] / 2
     lean_t, knee_t, shift = T(lean_want), T(knee_want), T(mo["hip_shift"] * w + .004 * noise(1.5) + .004 * habit[1] * w)
     knees = {c: T(mo["knees_in"] * w * (1 + .2 * o[c] * habit[2]) + .004 * noise(.7)) for c in SIDES}
     out_t = {c: float(np.tan(np.radians(mo["toe_out"]))) for c in SIDES}
@@ -191,7 +195,7 @@ def squat(body: MHRBody, params: dict, seed: int = 0) -> dict:
         if free:
             h, q, a = (k[:, i] for i in leg_j[free])
             r += [(q - h - size[free][0] * away[0][rows]) * 14, (a - q - size[free][1] * away[1][rows]) * 14]
-        return torch.cat(r + [(x - guess[rows]) * T([.02, .3, .3, 1.2, 1.2, 1., 1.] + [.25, .25, .02, .02, .4, .05, .3] * 2)], 1)
+        return torch.cat(r + [(x - guess[rows]) * T([5., .3, .3, .3, .3, 1., 1.] + [.25, .25, .02, .02, .4, .05, .3] * 2)], 1)
 
     P[:, lower] = solve(f, guess, body.low[lower], body.high[lower], 40)
     solved = place(fk(P), torch.arange(n))

@@ -23,9 +23,9 @@ def settings(params: dict) -> dict:
     return {g: {**values, **{k: v for k, v in params.get(g, {}).items() if k in values}} for g, values in DEFAULTS.items()}
 
 
-def usual_contact(speed: float) -> float:
-    """Contact time in seconds, shorter when running faster."""
-    return .235 * (3.3 / speed) ** .62
+def usual_contact(speed: float, height: float = 1.75) -> float:
+    """Contact time in seconds, shorter when running faster and for short legs."""
+    return .248 * (3.3 / speed) ** .62 * min(height / 1.75, 1.)
 
 
 def _swing(u: np.ndarray, knots, values, slopes) -> np.ndarray:
@@ -151,7 +151,10 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     vary, habit = float(mo["cycle_variability"]), np.random.default_rng([seed, 2]).standard_normal(8).clip(-2, 2) * mo["asymmetry"]
     step = 60. / mo["cadence"]
     push = float(mo["push_off"]) - 1
-    contact = min(usual_contact(speed) * mo["contact_time"] * (1 + .25 * push) * (1 - .45 * (mo["bounce"] - 1)), .92 * step)
+    tall = cfg["body"]["height"]
+    contact = min(usual_contact(speed, tall) * mo["contact_time"] * (1 + .25 * push) * (1 - .45 * (mo["bounce"] - 1)), .92 * step)
+    # the body does not travel further over one foot than its legs allow without a deep bend of the knee
+    contact = min(contact, float(np.interp(speed, [3, 5.5], [.90, 1.])) * .53 * tall / speed)
     count = int(t[-1] / step) + 9 if n else 9
     land = np.cumsum(step * (1 + .010 * vary * rng.standard_normal(count).clip(-2, 2))) - 4 * step - rng.uniform(0, 2 * step)
     order = [("l", "r")[i % 2] for i in range(count)]
@@ -167,12 +170,14 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     rise = float(np.ptp(more * vertical(np.linspace(0, 2 * np.pi, 200), step, contact)))
     stride = lambda at: np.pi * np.interp(at, middle, np.arange(count)) + (0 if order[0] == "l" else np.pi)    # 0 = middle of left stance, pi = right
     drift = _smooth_noise(rng, n, fps, 2.5, 3) * [.012, 0, .018] * vary
-    turns = {"yaw": np.radians(mo["pelvis_rotation"] * (1 + .4 * push)), "drop": np.radians(mo["pelvic_drop"] / 2)}
+    turns = {"tilt": np.radians(mo["pelvis_tilt_range"] / 2), "yaw": np.radians(mo["pelvis_rotation"] * (1 + .4 * push)), "drop": np.radians(mo["pelvic_drop"]) / 1.3}
 
     def pelvis(at):
         """Height above its mean, sideways shift, and rotation (pitch, yaw, roll) of the pelvis at any instant."""
         q = stride(at)
-        return lift(at), mo["pelvis_sway"] * np.cos(q - .2), np.stack([.35 * np.radians(mo["trunk_lean"]) + np.radians(1.5) * np.cos(2 * q + .5), turns["yaw"] * np.sin(q + .25), turns["drop"] * np.cos(q - .35)], -1)
+        return lift(at), mo["pelvis_sway"] * np.cos(q - .2), np.stack([.35 * np.radians(mo["trunk_lean"]) + np.radians(3) + turns["tilt"] * np.cos(2 * q - 2.4),
+                                                               turns["yaw"] * (np.cos(q - .14) + .27 * np.cos(3 * q + 1.94)),
+                                                               turns["drop"] * (np.cos(q + 1.13) + .68 * np.cos(3 * q + .61))], -1)
 
     root = body.index("root_rx", "root_ry", "root_rz")
     twist = body.index("spine_twist0", "spine_twist1")
@@ -263,7 +268,7 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
             soft = lambda v, limit: float(np.clip(v, -limit, limit))
             thigh = _swing(u, [0, .74, 1], [a[0, 1], lift_thigh * wobble[0], b[0, 0]], [soft(slope(a, 0), 2.), 0, soft(slope(b, 0), 1.6)])
             knee = _swing(u, [0, .40, .93, 1], [a[1, 1], lift_knee * wobble[1], max(np.radians(7), b[1, 0] - .06), b[1, 0]], [soft(slope(a, 1), 5.), 0, 0, soft(slope(b, 1), 2.)])
-            ankle = _swing(u, [0, .45, .80, 1], [a[2, 1], np.radians(8), np.radians(-3), b[2, 0]], [soft(slope(a, 2), .7), 0, 0, soft(slope(b, 2), 1.)])
+            ankle = _swing(u, [0, .45, .80, 1], [a[2, 1], np.radians(2), np.radians(-9), b[2, 0]], [soft(slope(a, 2), .7), 0, 0, soft(slope(b, 2), 1.)])
             dy, dz = legs[c].reach(thigh, knee)
             pitch[c][fly] = ankle - thigh + knee
             ay, az = H[fly, i, 1] + dy, H[fly, i, 2] + dz
@@ -326,21 +331,21 @@ def run(body: MHRBody, params: dict, seed: int = 0) -> dict:
     arm = {c: J(f"{c}_uparm", f"{c}_lowarm", f"{c}_wrist", f"{c}_index1", f"{c}_pinky1") for c in SIDES}
     eye = J("l_eye", "l_eye_null")
     size = {c: (float((k0[arm[c][1]] - k0[arm[c][0]]).norm()), float((k0[arm[c][2]] - k0[arm[c][1]]).norm())) for c in SIDES}
-    swing = np.radians(np.interp(speed, [2, 3.3, 6], [27, 35, 44])) * mo["arm_swing"]
+    swing = np.radians(np.interp(speed, [2, 3.3, 6], [19, 24, 33])) * mo["arm_swing"]
     # The hands go from the hip to the front of the chest, whatever the elbow. A straighter arm is longer: it is carried
     # further forwards, and swings through a smaller angle.
     half = np.radians(max(mo["elbow_flexion"] - 5, 0) / 2)
-    carried = np.arcsin(np.interp(mo["elbow_flexion"], [20, 90], [.36, .53]) / (2 * np.cos(half))) - half
+    carried = np.arcsin(np.interp(mo["elbow_flexion"], [20, 90], [.36, .53]) / (2 * np.cos(half))) - half - np.radians(11)
     swing *= min(np.sqrt(np.cos(np.radians(42)) / np.cos(half)), 1.)
-    chest_turn = mo["trunk_rotation"] * np.radians(np.interp(speed, [2, 6], [5, 9])) * np.sin(q + .25 + np.pi)       # against the pelvis
-    forward = np.radians(mo["trunk_lean"]) + np.radians(.8) * vary * _smooth_noise(rng, n, fps, 2.)[:, 0] + np.radians(1.2) * np.cos(2 * q + .8)
+    chest_turn = mo["trunk_rotation"] * np.radians(np.interp(speed, [2, 6], [8.5, 14])) * np.sin(q + .05 + np.pi)       # against the pelvis
+    forward = np.radians(mo["trunk_lean"]) + np.radians(.8) * vary * _smooth_noise(rng, n, fps, 2.)[:, 0] + np.radians(2.) * np.cos(2 * q + .15)
     yaw = _ry(T(chest_turn))
-    want, sway = {}, T(np.tan(np.radians(mo["trunk_sway"])) * np.cos(q - .3) + np.radians(.5) * vary * _smooth_noise(rng, n, fps, 1.2)[:, 0])
+    want, sway = {}, T(np.tan(np.radians(mo["trunk_sway"])) * np.cos(q + .25) + np.radians(.5) * vary * _smooth_noise(rng, n, fps, 1.2)[:, 0])
     wander = {c: _smooth_noise(rng, n, fps, 1.5)[:, 0] for c in SIDES}
     for c in SIDES:
         beat = np.cos(q + (-np.pi / 2 if c == "l" else np.pi / 2) + .10)                   # each arm with the opposite leg
         a = T(swing * (1 + .10 * side[c] * habit[6] + .06 * vary * wander[c]) * beat + carried)              # arm angle, forwards positive
-        flexion = T(np.radians(mo["elbow_flexion"] - 5 + 9 * beat).clip(np.radians(4)))
+        flexion = T(np.radians(mo["elbow_flexion"] - 5 + 6 * beat - 6 * np.cos(2 * q + .2)).clip(np.radians(4)))
         o, out = side[c], float(np.tan(np.radians(mo["elbows_out"])))
         # a forearm that crosses the body bends the elbow too: this part is taken off, so that the elbow has the angle asked
         # (OpenSim reads 5 degrees more than the angle between the joint centres)

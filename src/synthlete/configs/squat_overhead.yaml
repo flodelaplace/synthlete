@@ -5,6 +5,7 @@ motion:
   depth: {uniform: [65, 115]}
   trunk_lean: {uniform: [16, 42]}
   stance_width: {uniform: [0.30, 0.50]}
+  back_rounding: {uniform: [6, 20]}
   arm_drop: {uniform: [0, 28]}               # the arms fall forwards at the lowest point
   arms_apart: {uniform: [8, 24]}             # angle of the arms, seen from the front
   stick: {choice: [true, true, false]}

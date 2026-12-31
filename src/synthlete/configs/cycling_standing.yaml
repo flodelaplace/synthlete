@@ -1,5 +1,7 @@
 # Out of the saddle. Everything that is not here comes from cycling.yaml.
 based_on: cycling
+bike:
+  back_rounding: {uniform: [14, 30]}
 motion:
   standing: true
   cadence: {uniform: [50, 85]}

@@ -8,6 +8,7 @@ body:
 bike:
   knee_flexion_min: {uniform: [22, 42]}   # straightest knee of the turn, sets the saddle height
   trunk_angle: {uniform: [28, 52]}           # from horizontal
+  back_rounding: {uniform: [24, 44]}         # the lower back bends from standing, the pelvis does the rest
   elbow_flexion: {uniform: [8, 55]}
   toe_out: {uniform: [0, 12]}
   colour: {choice: [black, white, red, blue, green]}

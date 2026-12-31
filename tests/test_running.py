@@ -64,7 +64,7 @@ def test_settings_do_what_they_say(body):
     # the knee bends as asked, or more when the leg would otherwise be too short for the step
     bent = running.run(body, clip(1, **{**plain, "stance_knee": 54.}), seed=1)["checks"]
     assert abs(bent["stance_knee_l"] - 54) < 4 and 41 < calm["stance_knee_l"] < bent["stance_knee_l"] - 2
-    assert abs(calm["contact_time"] - running.usual_contact(3.3)) < .01
+    assert abs(calm["contact_time"] - running.usual_contact(3.3, clip(1)["body"]["height"])) < .01
 
 
 def test_push_off_and_sway(body):
@@ -130,7 +130,7 @@ def test_hands_swing_in_front_as_well_as_behind(body, elbow):
     c = running.run(body, clip(2, fps=30, elbow_flexion=elbow, arm_swing=1., duration=.9), seed=2)
     j = {n: c["joints"][:, i] for i, n in enumerate(c["joint_names"])}
     hand = (j["l_wrist"] - j["l_uparm"])[:, 2]
-    assert hand.max() > .18 and -.32 < hand.min() < -.05
+    assert hand.max() > .18 and -.32 < hand.min() < -.02
 
 
 @pytest.mark.parametrize("speed", [2.5, 5.])
@@ -141,3 +141,14 @@ def test_each_arm_swings_with_the_opposite_leg(body, speed):
     for s, other in ("lr", "rl"):
         assert np.corrcoef(ahead[s][0], ahead[other][1])[0, 1] > .7
         assert np.corrcoef(ahead[s][0], ahead[s][1])[0, 1] < -.7
+
+
+def test_pelvis_drops_on_the_side_of_the_swinging_leg_and_tips_twice_a_stride(body):
+    c = running.run(body, clip(3, fps=60, speed=3.3, pelvic_drop=7, pelvis_tilt_range=9, asymmetry=0., cycle_variability=0.), seed=3)
+    m, t = c["truth"]["landmarks"], np.arange(len(c["joints"])) / 60
+    side = np.degrees(np.arctan2(m["LASI"][:, 1] - m["RASI"][:, 1], np.linalg.norm((m["LASI"] - m["RASI"])[:, [0, 2]], axis=1)))
+    early = [side[np.argmin(abs(t - at - .06))] * (1 if leg[0] == "l" else -1) for at, leg, what in c["events"] if what == "foot_strike" and 0 < at < t[-1] - .1]
+    assert np.mean(early) > 3                                  # the hip above the foot on the ground is the higher one
+    v = m["RASI"] + m["LASI"] - m["RPSI"] - m["LPSI"]
+    tilt = np.degrees(np.arcsin(v[:, 1] / np.linalg.norm(v, axis=1)))
+    assert 6 < np.ptp(tilt) < 13

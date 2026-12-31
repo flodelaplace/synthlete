@@ -29,6 +29,13 @@ def clip(index, **motion):
     return p
 
 
+def pelvis_tilt(made):
+    """Forward tilt of the pelvis, from the back to the front of the iliac spines, degrees."""
+    m = made["truth"]["landmarks"]
+    v = m["RASI"] + m["LASI"] - m["RPSI"] - m["LPSI"]
+    return -np.degrees(np.arcsin(v[:, 1] / np.linalg.norm(v, axis=1)))
+
+
 @pytest.mark.parametrize("index", range(5))
 def test_rider_holds_the_bike(body, index):
     c = cycling.ride(body, clip(index), seed=index)["checks"]
@@ -153,3 +160,15 @@ def test_the_bike_fits_the_rider(body, kind, height):
     assert c["checks"]["odd_bike"] == []
     assert .96 < m["wheelbase"] < 1.05 and -.09 < m["bar_below_saddle"] < .26
     assert crank <= .1675 if height < 1.6 else crank >= .1725
+
+
+@pytest.mark.parametrize("sport, low, high", [("cycling", 12, 42), ("cycling_aero", 25, 55), ("cycling_standing", 10, 40)])
+def test_the_back_rounds_and_the_pelvis_does_not_take_all_the_lean(body, sport, low, high):
+    tilt = []
+    for rounding in (30, 45):
+        p = params.sample(params.load(sport), 11, 1)
+        p["motion"].update(duration=.7)
+        p["bike"]["back_rounding"] = rounding
+        p["camera"]["fps"] = 10
+        tilt.append(pelvis_tilt(cycling.ride(body, p, seed=1)).mean())
+    assert low < tilt[1] < high and tilt[0] > tilt[1] + 4

@@ -16,6 +16,7 @@ BB_HEIGHT = .27                                   # bottom bracket above the gro
 SIDES = {"l": 1., "r": -1.}
 _LEG = ("upleg_twist", "upleg_ry", "upleg_rz", "knee_bend", "lowleg_twist", "foot_bend", "foot_lean0")
 _ARM = ("clavicle_ry", "clavicle_rz", "uparm_twist", "uparm_ry", "uparm_rz", "elbow_bend", "lowarm_twist", "wrist_ry", "wrist_rz")
+BACK = .7                                          # the line from hips to shoulders leans by this much of what the back bends
 _TRUNK = ("root_rx", "spine_bend0", "spine_bend1", "neck_bend", "head_bend")
 
 
@@ -95,9 +96,10 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
     for c in SIDES:                                                # thumbs close around the hoods
         base[body.index(f"{c}_thumb0_rz", f"{c}_thumb1_rz", f"{c}_thumb2_rz", f"{c}_thumb3_rz")] = T([.35, .4, .7, .6])
     trunk_i, arm_i = body.index(*_TRUNK), {c: body.index(*[f"{c}_{a}" for a in _ARM]) for c in SIDES}
-    start = T([np.radians(90 - bike["trunk_angle"]) * .55, .25, .25, -.1, -.1] + [0., 0., 0., 0., 0., .4, 0., 0., 0.])
+    pelvis_lean, half_back = np.radians(90 - bike["trunk_angle"] - BACK * bike["back_rounding"]), np.radians(bike["back_rounding"]) / 2
+    start = T([pelvis_lean, half_back, half_back, -half_back, -half_back] + [0., 0., 0., 0., 0., .4, 0., 0., 0.])
     if aero:
-        start = T([np.radians(90 - bike["trunk_angle"]) * .56, .45, .45, -.35, -.35] + [0., 0., 0., 0., 0., 1.5, 0., 0., 0.])
+        start = T([pelvis_lean, half_back, half_back, -half_back, -half_back] + [0., 0., 0., 0., 0., 1.5, 0., 0., 0.])
     low = torch.cat([body.low[trunk_i], body.low[arm_i["l"]]]); high = torch.cat([body.high[trunk_i], body.high[arm_i["l"]]])
     eye = J("l_eye", "l_eye_null")
     arm = {c: J(f"{c}_uparm", f"{c}_lowarm", f"{c}_wrist", f"{c}_index1", f"{c}_pinky1") for c in SIDES}
@@ -141,7 +143,7 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
                 (_pitch(trunk) - bike["trunk_angle"]) * .2, (_bend(S, E, W) - bike["elbow_flexion"]) * .25, (_pitch(fore) - bike["forearm_tilt"]) * .1,
                 (W[:, 0] - bike["hand_width"] / 2) * 25, (E[:, 0] - bike["pad_width"] / 2) * 25, (_pitch(gaze) - mo["gaze"]) * .05,
                 (1 - across[:, 1]) * 2, *((along - want).unbind(1)), *bike_fits(k),
-                *(((x - start) * T([2., 1., 1., .5, .5, 1.5, 1.5, .1, .1, .1, .02, .15, .5, .5])).unbind(1))], 1)
+                *(((x - start) * T([5., .5, .5, .5, .5, 1.5, 1.5, .1, .1, .1, .02, .15, .5, .5])).unbind(1))], 1)
         return torch.stack([
             (_pitch(trunk) - bike["trunk_angle"]) * .2,
             (_bend(S, E, W) - bike["elbow_flexion"]) * .1,
@@ -151,7 +153,7 @@ def ride(body: MHRBody, params: dict, seed: int = 0) -> dict:
             torch.relu(E[:, 1] - .5 * (S[:, 1] + W[:, 1]) + .01) * 15,
             (_pitch(gaze) - mo["gaze"]) * .05,
             (1 - across[:, 1]) * 2, *((along - want).unbind(1)), *bike_fits(k),
-            *(((x - start) * T([.4, 1., 1., .8, .8, 1.5, 1.5, .3, .3, .1, .02, .15, .5, .5])).unbind(1))], 1)
+            *(((x - start) * T([5., .5, .5, .5, .5, 1.5, 1.5, .3, .3, .1, .02, .15, .5, .5])).unbind(1))], 1)
 
     x = solve(upper, start[None], low, high, 60, max_step=.15)
     base = with_upper(x)[0]

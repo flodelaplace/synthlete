@@ -6,7 +6,7 @@ motion:
   trunk_lean: {uniform: [28, 50]}
   stance_width: {uniform: [0.32, 0.54]}
   toe_out: {uniform: [8, 30]}
-  back_rounding: {uniform: [0, 7]}
+  back_rounding: {uniform: [6, 20]}
   heel_rise: 0
   grip_width: {uniform: [0.80, 0.98]}        # between the hands
   load: {choice: [20, 40, 60, 80, 100]}      # bar and plates, kg

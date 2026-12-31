@@ -31,6 +31,13 @@ def clip(name, index, **motion):
     return p
 
 
+def pelvis_tilt(made):
+    """Forward tilt of the pelvis, from the back to the front of the iliac spines, degrees."""
+    m = made["truth"]["landmarks"]
+    v = m["RASI"] + m["LASI"] - m["RPSI"] - m["LPSI"]
+    return -np.degrees(np.arcsin(v[:, 1] / np.linalg.norm(v, axis=1)))
+
+
 @pytest.mark.parametrize("name", KINDS)
 def test_most_draws_are_valid(body, name):
     good = 0
@@ -106,3 +113,12 @@ def test_photo_shows_the_lowest_point(tmp_path, monkeypatch):
     generate.photo(params.sample(params.load("squat"), 5, 0), tmp_path, seed=1)
     top = np.load(tmp_path / "clip.npz")["vertices"][..., 1].max(1)
     assert asked == [int(top.argmin())] and top[0] - top.min() > .25
+
+
+def test_pelvis_and_back_share_the_lean(body):
+    change = []
+    for rounding in (0, 20):
+        made = squat.squat(body, clip("squat", 2, depth=105, trunk_lean=38, back_rounding=rounding), seed=2)
+        tilt = pelvis_tilt(made)
+        change.append(tilt.max() - tilt[0])
+    assert 10 < change[1] < 28 and change[0] > change[1] + 8

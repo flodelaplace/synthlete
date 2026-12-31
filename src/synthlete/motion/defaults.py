@@ -3,6 +3,7 @@
 CYCLING = {
     "body": {"height": 1.75, "bmi": 23., "shape_spread": 1.0, "figure": 0.},
     "bike": {"crank_length": .1725, "knee_flexion_min": 32., "trunk_angle": 42., "elbow_flexion": 25.,
+             "back_rounding": 34.,      # the lower back bends forwards by this much from standing, degrees. The pelvis does the rest of the lean
              "arm_angle": None,         # between trunk and arms, degrees. None: whatever puts the hands on a real bar
              "saddle_setback": .21,     # for 1.75 m. Like the cranks, it goes with the height unless it is given
              "hand_width": .40, "pedal_width": .125, "cleat_stack": .028, "toe_out": 5.,
@@ -33,8 +34,8 @@ CYCLING = {
 }
 
 # what changes when the forearms are on the pads. A value given by the user always wins
-AERO = {"bike": {"trunk_angle": 14., "elbow_flexion": 92., "saddle_setback": .13, "hand_width": .12}, "motion": {"gaze": -12.}}
-STANDING = {"motion": {"cadence": 68., "toe_down": 26., "pelvis_rock": 4.}}
+AERO = {"bike": {"trunk_angle": 14., "back_rounding": 54., "elbow_flexion": 92., "saddle_setback": .13, "hand_width": .12}, "motion": {"gaze": -12.}}
+STANDING = {"bike": {"back_rounding": 22.}, "motion": {"cadence": 68., "toe_down": 26., "pelvis_rock": 4.}}
 
 RUNNING = {
     "body": {"height": 1.75, "bmi": 22., "shape_spread": 1.0, "figure": 0.},
@@ -52,15 +53,16 @@ RUNNING = {
         "trunk_sway": 1.5,         # the chest leans over the foot on the ground by this much each way, degrees
         "trunk_rotation": 1.0,     # 1 = usual turn of the shoulders for this speed
         "pelvis_sway": .010,       # the pelvis moves over the foot on the ground by this much each way, m
-        "pelvic_drop": 5.,         # on the side of the swinging leg, degrees
-        "pelvis_rotation": 6.,     # each way, degrees
+        "pelvic_drop": 6.,         # on the side of the swinging leg, degrees
+        "pelvis_rotation": 4.,     # each way, degrees
+        "pelvis_tilt_range": 9.,   # the pelvis tips forwards and back twice a stride, from end to end, degrees
         "step_width": .05,         # between the two feet, m. Negative: the feet cross the middle line
         "toe_out": 5.,
         "knee_in": 0.,             # the knee moves inwards during stance, m
         "arm_swing": 1.0,
         "arms_across": 1.0,        # 0 = the hands move straight ahead, 1 = usual, 2 = they cross the middle of the body
         "elbows_out": 9.,          # angle between the upper arm and the trunk, seen from the front, degrees
-        "elbow_flexion": 66., "gaze": -4.,
+        "elbow_flexion": 85., "gaze": -4.,
         "asymmetry": 1.0, "cycle_variability": 1.0,
         "run_length": 6.,         # when the runner crosses the picture: length of the run, m
     },
@@ -76,7 +78,7 @@ SQUAT = {
         "depth": 105.,             # knee flexion at the lowest point, degrees
         "trunk_lean": 38.,         # at the lowest point, from vertical, degrees
         "standing_knee": 6., "standing_lean": 3.,
-        "back_rounding": 6.,       # the back bends forwards at the lowest point, degrees
+        "back_rounding": 19.,      # the lower back bends forwards at the lowest point, degrees
         "stance_width": .36,       # between the middle of the feet, m
         "toe_out": 14.,
         "knees_in": 0.,            # the knees move inwards at the lowest point, m
@@ -100,5 +102,5 @@ SQUAT = {
 }
 # what changes with the kind of squat. A value given by the user always wins
 SQUAT_KINDS = {"two_legs": {}, "overhead": {"depth": 100., "trunk_lean": 30., "stance_width": .40},
-               "barbell": {"depth": 108., "trunk_lean": 40., "stance_width": .42, "toe_out": 18., "back_rounding": 2.},
+               "barbell": {"depth": 108., "trunk_lean": 40., "stance_width": .42, "toe_out": 18., "back_rounding": 13.},
                "single_leg": {"depth": 72., "trunk_lean": 28., "toe_out": 5., "arms_front": 70., "pelvic_drop": 3.}}
