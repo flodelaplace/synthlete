@@ -1189,7 +1189,7 @@ class Scenery:
                 self.add(box((x, .003, z), (.11, .006, length), white), z)
         self.trees(rng, [(s, a, b, n) for s in (-1, 1) for a, b, n in ((5.6, 9., 20), (11, 28, 34))])
         steel = material("rail", (.55, .56, .58), .4, .8)
-        for k in range(int(loop / 4)):
+        for k in range(int(loop / 4) if self.seen_from[-1] < 4. else 0):       # no rail in front of a camera
             z = k * 4 - loop / 2 + 2
             for part in (box((-4.3, .62, z), (.05, .30, 4.), steel), box((-4.4, .3, z), (.10, .65, .12), steel)):
                 self.add(part, z)
