@@ -20,13 +20,13 @@ The same seed always gives the same rider, and changing one setting leaves the o
 ## Look at a setting before making videos
 
 ```bash
-synthlete photo cycling --sweep bike.trunk_angle=30,42,55 --skeleton     # one sheet of pictures: photos/sheet.jpg
+synthlete photo cycling --sweep bike.trunk_angle=30,37,44 --skeleton     # one sheet of pictures: photos/sheet.jpg
 ```
 
 ![Same rider, three trunk angles, with the skeleton](trunk.jpg)
 ![Same rider, four viewpoints](viewpoints.jpg)
 ![Same rider, three builds](builds.jpg)
-![Same rider, three cameras: tripod, following vehicle, drone](cameras.jpg)
+![Same rider, three cameras: roadside, following vehicle, drone](cameras.jpg)
 ![Haircuts](hair.jpg)
 ![The same rider in tight and in loose clothes](clothes.jpg)
 

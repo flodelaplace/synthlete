@@ -3,7 +3,9 @@
 156 videos of 87 synthetic athletes, with their OpenSim joint angles: 100 filmed by one camera, and 7 athletes filmed by 8
 synchronised cameras in a laboratory.
 
-**Download it on Zenodo:** [10.5281/zenodo.25752537](https://doi.org/10.5281/zenodo.25752537)
+**Download it on Zenodo:** [10.5281/zenodo.25752536](https://doi.org/10.5281/zenodo.25752536) (this link always opens the latest version)
+
+This is version 1.1. [What changed](#versions)
 
 | | One camera | Laboratory, 8 cameras |
 |---|---|---|
@@ -14,8 +16,8 @@ synchronised cameras in a laboratory.
 
 Videos are 1280 × 720, 30 pictures per second (some running at 60), 8 seconds, or 6 for cycling and the treadmill in the
 laboratory. Runners who cross the picture in front of a fixed camera are seen for one or two seconds, and leave it at the
-end. In `running_random_04` the runner comes from far away and starts very small. `in_picture` in `points.npz` says in
-which pictures the athlete is whole.
+end. In `running_random_04` and `running_more_05` the camera stands at the roadside: the runner comes from far away, passes
+and leaves. `in_picture` in `points.npz` says in which pictures the athlete is whole.
 
 ## Why it was made
 
@@ -35,6 +37,8 @@ compare the results.
 
 Each clip is a folder with `video.mp4`, `angles.mot` (the truth), `markers.trc`, `points.npz` (joint centres in 3D and in
 the picture), `camera.json`, `settings.yaml`, and `events.csv` for running and squats. `index.csv` lists all the clips.
+`settings.yaml` holds what was asked for. The body cannot always reach it: with short arms, a trunk asked at 50° may stay at
+42°. The truth is always `angles.mot`, computed on the body in the picture.
 The scaled OpenSim model is not in the set: `synthlete generate` makes it again from the settings.
 
 ## The laboratory
@@ -67,6 +71,7 @@ synthlete score benchmark_folder my_estimates
 
 - the RMSE of every angle, with its offset, and the number of clips really compared;
 - missing clips. A clip your method cannot read is a result too;
+- the version of the set;
 - whether your method, or a model inside it, saw these clips or other Synthlete clips during its training.
 
 Do not shift the curves in time or in value before scoring. If you do, say so and give both results.
@@ -82,7 +87,18 @@ An avatar is not a patient: a good score does not replace a comparison with labo
 hinge, shoulder angles need care, and there is no motion blur, lens distortion or phone compression.
 [All the limits](../docs/truth.md)
 
-All athletes are invented. No recording, face or measure of a real person was used to draw these clips.
+All athletes are invented. The clips show no real person, and no recording of a movement is replayed in them: the
+movements are written in code. Their size and timing were set by comparison with averages of groups of people measured by
+motion capture.
+
+## Versions
+
+- **1.1** (January 2027). All the clips were made again, with the same athletes, clothes and places. The movements are
+  closer to those of real people: how the pelvis and the back share the lean on the bike and in the squats, and the pelvis,
+  trunk, arms and foot contacts of the runners. At the roadside the camera stands further away, with a longer lens.
+- **1.0** (December 2026): [10.5281/zenodo.25752537](https://doi.org/10.5281/zenodo.25752537).
+
+The angles are not the same in both versions, so scores cannot be compared from one to the other.
 
 ## Authors and licence
 
@@ -92,8 +108,8 @@ The clips are under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them for anything, also commercial, and cite the authors.
 The code that makes them is under Apache 2.0.
 
-> Delaplace F., Theben S., Theben T. (2026). *Synthlete benchmark v1: 156 synthetic sports videos with OpenSim joint angles
-> as ground truth*. Zenodo. https://doi.org/10.5281/zenodo.25752537
+> Delaplace F., Theben S., Theben T. (2027). *Synthlete benchmark v1: 156 synthetic sports videos with OpenSim joint angles
+> as ground truth* (version 1.1). Zenodo. https://doi.org/10.5281/zenodo.25752536
 
 The true angles come from an OpenSim model: please also cite
 [Rajagopal 2016](https://doi.org/10.1109/TBME.2016.2586891), [Lai 2017](https://doi.org/10.1007/s10439-017-1920-7) and

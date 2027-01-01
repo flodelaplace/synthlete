@@ -33,7 +33,7 @@ SHEETS = {
     "runners": ["running", "-n", "12", "--seed", "2"],
     "positions": {"cycling": 2, "cycling_aero": 3, "cycling_standing": 5},                   # one athlete (seed) of each
     "squats": {"squat": 2, "squat_overhead": 4, "squat_barbell": 6, "squat_single_leg": 8},
-    "trunk": ["cycling", "-n", "1", "--seed", "4", "--skeleton", "--columns", "2", *sweep(bike__trunk_angle="30,42,52", **CLEAR)],
+    "trunk": ["cycling", "-n", "1", "--seed", "4", "--skeleton", "--columns", "2", *sweep(bike__trunk_angle="30,37,44", **CLEAR)],
     "viewpoints": ["cycling", "-n", "1", "--seed", "4", *sweep(camera__azimuth="25,60,90,140")],
     "builds": ["cycling", "-n", "1", "--seed", "4", "--columns", "3", *sweep(body__bmi="19,24,32", **CLEAR)],
     "cameras": ["cycling", "-n", "1", "--seed", "9", "--columns", "3", *sweep(look__scene="road", camera__type="roadside,car,drone")],

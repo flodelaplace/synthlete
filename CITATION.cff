@@ -17,6 +17,6 @@ references:
         given-names: Sacha
       - family-names: Theben
         given-names: Thomas
-    doi: 10.5281/zenodo.25752537
+    doi: 10.5281/zenodo.25752536
     license: CC-BY-4.0
 repository-code: https://github.com/flodelaplace/synthlete
